@@ -50,10 +50,10 @@ struct SettingsView: View {
             }
         }
 
-        var windowHeight: CGFloat {
+        var windowHeight: CGFloat? {
             switch self {
             case .features:
-                480
+                nil
             case .appearance:
                 340
             case .statistics:
@@ -97,7 +97,7 @@ struct SettingsView: View {
             Divider()
             
             tabContent
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .fixedSize(horizontal: false, vertical: selectedTab.windowHeight == nil)
         }
         .frame(width: 500, height: selectedTab.windowHeight)
         .background(Color(NSColor.windowBackgroundColor))
