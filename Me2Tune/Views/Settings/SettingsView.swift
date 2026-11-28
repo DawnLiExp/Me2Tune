@@ -241,8 +241,15 @@ struct SettingsView: View {
                         .foregroundColor(.secondary)
                         .frame(width: 20)
                     
-                    Text("cache_location")
-                        .font(.system(size: 12))
+                    HStack(spacing: 4) {
+                        Text("cache_location")
+                            .font(.system(size: 12))
+                        HelpPopoverButton(
+                            helpText: Text(verbatim: String(format: String(localized: "cache_settings_footer"), CacheConfigManager.maxCacheCount)),
+                            maxWidth: 300
+                        )
+                        .accessibilityLabel(Text("cache_location_help_label"))
+                    }
                     
                     Spacer()
                 }
@@ -260,6 +267,13 @@ struct SettingsView: View {
                             .truncationMode(.middle)
                         
                         Spacer()
+
+                        if cacheManager.locationNeedsRestart {
+                            Text("cache_location_restart_hint")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                                .fixedSize()
+                        }
                         
                         Button(action: {
                             cacheManager.revealInFinder()
@@ -320,11 +334,6 @@ struct SettingsView: View {
                         }
                     }
                 }
-                
-                Text(String(format: String(localized: "cache_settings_footer"), CacheConfigManager.maxCacheCount))
-                    .font(.system(size: 11))
-                    .foregroundColor(.secondary)
-                    .padding(.leading, 32)
             }
             
             Divider()
@@ -457,7 +466,7 @@ struct SettingsView: View {
             Divider()
             
             VStack(spacing: 16) {
-                settingRow(icon: "wand.and.stars", label: "settings_glow_mode", helpText: "settings_glow_mode_footer") {
+                settingRow(icon: "wand.and.stars", label: "settings_glow_mode") {
                     Picker(selection: $backgroundGlowMode) {
                         ForEach(BackgroundGlowMode.allCases) { mode in
                             Text(mode.displayName).tag(mode.rawValue)
@@ -589,7 +598,7 @@ struct SettingsView: View {
                     .fixedSize(horizontal: true, vertical: false)
                 
                 if let helpText {
-                    HelpPopoverButton(helpText: helpText, maxWidth: helpMaxWidth)
+                    HelpPopoverButton(helpText: Text(helpText), maxWidth: helpMaxWidth)
                 }
             }
             .layoutPriority(1)
@@ -657,7 +666,7 @@ struct SettingsView: View {
 // MARK: - HelpPopoverButton
 
 private struct HelpPopoverButton: View {
-    let helpText: LocalizedStringKey
+    let helpText: Text
     var maxWidth: CGFloat?
     @State private var isPresented = false
 
@@ -673,7 +682,7 @@ private struct HelpPopoverButton: View {
         .buttonStyle(.plain)
         .popover(isPresented: $isPresented, arrowEdge: .bottom) {
             if let maxWidth {
-                Text(helpText)
+                helpText
                     .font(.system(size: 12))
                     .foregroundColor(.primary)
                     .multilineTextAlignment(.leading)
@@ -681,7 +690,7 @@ private struct HelpPopoverButton: View {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
             } else {
-                Text(helpText)
+                helpText
                     .font(.system(size: 12))
                     .foregroundColor(.primary)
                     .multilineTextAlignment(.leading)

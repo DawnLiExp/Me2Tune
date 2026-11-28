@@ -297,6 +297,38 @@
         }
       }
     },
+    "cache_location_help_label" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cache location help"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缓存位置说明"
+          }
+        }
+      }
+    },
+    "cache_location_restart_hint" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Takes effect after restart"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重启后生效"
+          }
+        }
+      }
+    },
     "cache_settings_footer" : {
       "localizations" : {
         "en" : {
@@ -2022,22 +2054,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "背景光晕"
-          }
-        }
-      }
-    },
-    "settings_glow_mode_footer" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose visual style for background lighting effects"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "选择背景光晕的视觉风格"
           }
         }
       }

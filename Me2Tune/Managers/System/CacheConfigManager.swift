@@ -27,6 +27,8 @@ final class CacheConfigManager {
     
     private(set) var customCachePath: URL?
     private(set) var isCustomPathWritable: Bool = true
+    private(set) var locationNeedsRestart = false
+    private let initialCacheRoot: URL
     
     // MARK: - Computed Properties
     
@@ -39,10 +41,7 @@ final class CacheConfigManager {
     }
     
     private var currentCacheRoot: URL {
-        if let customPath = customCachePath, isCustomPathWritable {
-            return customPath.appendingPathComponent("Me2Tune", isDirectory: true)
-        }
-        return Self.defaultCacheRoot
+        Self.cacheRoot(for: isCustomPathWritable ? customCachePath : nil)
     }
     
     // MARK: - Static Helpers
@@ -52,6 +51,10 @@ final class CacheConfigManager {
             for: .cachesDirectory,
             in: .userDomainMask
         ).first!.appendingPathComponent("Me2Tune", isDirectory: true)
+    }
+
+    private nonisolated static func cacheRoot(for customPath: URL?) -> URL {
+        customPath?.appendingPathComponent("Me2Tune", isDirectory: true) ?? defaultCacheRoot
     }
     
     nonisolated static func getLyricsCacheDirectory() -> URL {
@@ -71,7 +74,14 @@ final class CacheConfigManager {
     // MARK: - Initialization
     
     private init() {
-        loadCustomPath()
+        let savedPath = Self.loadCustomPath()
+        let writable = savedPath.map(Self.validateDirectoryWritability) ?? true
+        initialCacheRoot = Self.cacheRoot(for: writable ? savedPath : nil).standardizedFileURL
+        customCachePath = savedPath
+        isCustomPathWritable = writable
+        if let savedPath, !writable {
+            logger.warning("Saved path not writable: \(savedPath.path)")
+        }
         ensureDirectoriesExist()
         
         logger.info("Cache manager initialized")
@@ -83,24 +93,22 @@ final class CacheConfigManager {
     
     func setCustomCachePath(_ url: URL?) {
         if let url {
-            let writability = Self.validateDirectoryWritability(url)
-            isCustomPathWritable = writability
-            
-            if writability {
-                customCachePath = url
-                UserDefaults.standard.set(url.path, forKey: Self.customPathKey)
-                ensureDirectoriesExist()
-                logger.info("✅ Custom path set: \(url.path)")
-            } else {
+            isCustomPathWritable = Self.validateDirectoryWritability(url)
+            guard isCustomPathWritable else {
                 logger.warning("❌ Path not writable: \(url.path)")
+                return
             }
+            customCachePath = url
+            UserDefaults.standard.set(url.path, forKey: Self.customPathKey)
+            logger.info("✅ Custom path set: \(url.path)")
         } else {
             customCachePath = nil
             isCustomPathWritable = true
             UserDefaults.standard.removeObject(forKey: Self.customPathKey)
-            ensureDirectoriesExist()
             logger.info("🔄 Reset to default path")
         }
+        ensureDirectoriesExist()
+        locationNeedsRestart = currentCacheRoot.standardizedFileURL != initialCacheRoot
     }
     
     func validateCurrentPath() -> Bool {
@@ -115,18 +123,6 @@ final class CacheConfigManager {
     }
     
     // MARK: - Private Methods
-    
-    private func loadCustomPath() {
-        if let url = Self.loadCustomPath() {
-            let writable = Self.validateDirectoryWritability(url)
-            customCachePath = url
-            isCustomPathWritable = writable
-            
-            if !writable {
-                logger.warning("Saved path not writable: \(url.path)")
-            }
-        }
-    }
     
     private nonisolated static func loadCustomPath() -> URL? {
         guard let pathString = UserDefaults.standard.string(forKey: customPathKey) else {
