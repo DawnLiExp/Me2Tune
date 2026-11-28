@@ -5,6 +5,7 @@
 //  统计图表组件 - 使用 SwiftUI Charts 展示播放趋势
 //
 
+import AppKit
 import Charts
 import SwiftUI
 
@@ -12,18 +13,26 @@ struct StatisticsChartView: View {
     let data: [DailyStatItem]
     let period: StatPeriod
 
-    // MARK: - Animation State
+    @Environment(\.locale) private var locale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let dateFont = NSFont.systemFont(ofSize: 11.5, weight: .medium)
+    private static let labelFont = NSFont.systemFont(ofSize: 11.5)
+    private static let countFont = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
+    private static let countSpacing: CGFloat = 4
 
     @State private var isAnimating = false
     @State private var selectedDate: Date?
+    @State private var tooltipContentWidth: CGFloat?
 
     var body: some View {
-        Chart(data) { item in
+        let selectedItem = selectedDate.flatMap(findMatchingItem)
+        return Chart(data) { item in
             BarMark(
                 x: .value(String(localized: "stat_axis_date"), item.date, unit: xAxisUnit),
                 y: .value(String(localized: "stat_plays_count"), isAnimating ? max(item.playCount, 1) : 0)
             )
-            .foregroundStyle(barStyle(for: item))
+            .foregroundStyle(barStyle(for: item, isSelected: item.id == selectedItem?.id))
             .cornerRadius(period == .monthly ? 6 : 4)
         }
         .chartXAxis {
@@ -35,49 +44,63 @@ struct StatisticsChartView: View {
         .chartYScale(domain: 0...max(10, data.map(\.playCount).max() ?? 10))
         .chartXSelection(value: $selectedDate)
         .overlay(alignment: .top) {
-            hoverTooltip
+            ZStack {
+                if let selectedItem {
+                    hoverTooltip(for: selectedItem)
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0.85).combined(with: .opacity))
+                }
+            }
+            .animation(.spring(response: 0.25, dampingFraction: 0.8), value: selectedItem != nil)
+            .allowsHitTesting(false)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
-        .onAppear {
+        .onChange(of: data, initial: true) {
+            updateTooltipWidth()
             triggerAnimation()
         }
-        .onChange(of: data) { _, _ in
-            triggerAnimation()
-        }
+        .onChange(of: period) { updateTooltipWidth() }
+        .onChange(of: locale) { updateTooltipWidth() }
     }
 
     // MARK: - Hover Tooltip
 
-    @ViewBuilder
-    private var hoverTooltip: some View {
-        if let selectedDate,
-           let item = findMatchingItem(for: selectedDate)
-        {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(tooltipDateText(for: item))
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(.primary)
+    private func hoverTooltip(for item: DailyStatItem) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(tooltipDateText(for: item))
+                .font(Font(Self.dateFont))
+                .foregroundStyle(.primary)
 
-                HStack(spacing: 4) {
-                    Text(String(localized: "stat_plays_count", defaultValue: "Plays"))
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                    Text(tooltipCountText(for: item.playCount))
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
-                }
+            HStack(spacing: Self.countSpacing) {
+                Text(tooltipCountLabel)
+                    .font(Font(Self.labelFont))
+                    .foregroundStyle(.secondary)
+                Text(tooltipCountText(for: item.playCount))
+                    .font(Font(Self.countFont))
+                    .foregroundStyle(Color.accentColor)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(.ultraThinMaterial)
-                    .shadow(color: .black.opacity(0.1), radius: 8, x: 0, y: 4)
-            }
-            .padding(.top, 8)
-            .transition(.scale(scale: 0.85).combined(with: .opacity))
-            .animation(.spring(response: 0.25, dampingFraction: 0.8), value: selectedDate)
+        }
+        .frame(width: tooltipContentWidth, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background {
+            RoundedRectangle(cornerRadius: 8)
+                .fill(.ultraThinMaterial)
+                .shadow(color: .black.opacity(0.1), radius: 8, x: 0, y: 4)
+        }
+        .padding(.top, 8)
+    }
+
+    private func updateTooltipWidth() {
+        func width(of text: String, font: NSFont) -> CGFloat {
+            (text as NSString).size(withAttributes: [.font: font]).width.rounded(.up)
+        }
+
+        let countPrefixWidth = width(of: tooltipCountLabel, font: Self.labelFont) + Self.countSpacing
+        tooltipContentWidth = data.reduce(CGFloat.zero) { widest, item in
+            let dateWidth = width(of: tooltipDateText(for: item), font: Self.dateFont)
+            let countWidth = width(of: tooltipCountText(for: item.playCount), font: Self.countFont)
+            return max(widest, dateWidth, countPrefixWidth + countWidth)
         }
     }
 
@@ -113,28 +136,31 @@ struct StatisticsChartView: View {
 
         switch period {
         case .daily:
-            let formatter = DateFormatter()
-            formatter.dateFormat = DateFormatter.dateFormat(fromTemplate: "MMMdEEEE", options: 0, locale: Locale.current)
-            return formatter.string(from: item.date)
+            return item.date.formatted(.dateTime.month(.abbreviated).day().weekday(.wide).locale(locale))
 
         case .weekly:
             guard let weekInterval = calendar.dateInterval(of: .weekOfYear, for: item.date) else {
-                return item.date.formatted(date: .abbreviated, time: .omitted)
+                return item.date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, locale: locale))
             }
 
             let weekEnd = calendar.date(byAdding: .second, value: -1, to: weekInterval.end)!
 
-            let startFormat = weekInterval.start.formatted(.dateTime.month().day())
-            let endFormat = weekEnd.formatted(.dateTime.month().day())
+            let format = Date.FormatStyle.dateTime.month().day().locale(locale)
+            let startFormat = weekInterval.start.formatted(format)
+            let endFormat = weekEnd.formatted(format)
             return "\(startFormat) - \(endFormat)"
 
         case .monthly:
-            return item.date.formatted(.dateTime.year().month(.wide))
+            return item.date.formatted(.dateTime.year().month(.wide).locale(locale))
         }
     }
 
+    private var tooltipCountLabel: String {
+        String(localized: "stat_plays_count", defaultValue: "Plays", locale: locale)
+    }
+
     private func tooltipCountText(for count: Int) -> String {
-        let unit = String(localized: "stat_count_unit", defaultValue: "")
+        let unit = String(localized: "stat_count_unit", defaultValue: "", locale: locale)
         return unit.isEmpty ? "\(count)" : "\(count) \(unit)"
     }
 
@@ -147,21 +173,7 @@ struct StatisticsChartView: View {
         }
     }
 
-    private func barStyle(for item: DailyStatItem) -> AnyShapeStyle {
-        let calendar = Calendar.current
-        let isSelected: Bool = if let selectedDate {
-            switch period {
-            case .daily:
-                calendar.isDate(item.date, inSameDayAs: selectedDate)
-            case .weekly:
-                calendar.isDate(item.date, equalTo: selectedDate, toGranularity: .weekOfYear)
-            case .monthly:
-                calendar.isDate(item.date, equalTo: selectedDate, toGranularity: .month)
-            }
-        } else {
-            false
-        }
-
+    private func barStyle(for item: DailyStatItem, isSelected: Bool) -> AnyShapeStyle {
         if item.playCount == 0 {
             return AnyShapeStyle(Color.secondary.opacity(isSelected ? 0.25 : 0.15))
         } else {
