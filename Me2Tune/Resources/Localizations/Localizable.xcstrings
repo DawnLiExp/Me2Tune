@@ -270,13 +270,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pre-loads audio data for smoother playback. Local storage: 1.5s buffer, Network storage: 9s buffer"
+            "value" : "Tries to load the entire audio file into memory if it is 100 MiB or smaller. Larger files play directly from storage."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "启用后会预加载音频数据，提升播放流畅度。本地存储缓冲 1.5 秒，网络存储缓冲 9 秒"
+            "value" : "尝试将不超过 100 MiB 的音频文件完整载入内存。较大的文件直接从存储设备播放。"
           }
         }
       }
