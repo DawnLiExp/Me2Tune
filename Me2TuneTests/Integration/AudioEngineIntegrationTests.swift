@@ -15,8 +15,8 @@ import Testing
 @MainActor
 @Suite("SFBAudioEngine 实际播放", .serialized)
 struct AudioEngineIntegrationTests {
-    @Test("首次导入并重排后真实引擎播放预览曲目")
-    func firstPlayAfterReorderUsesPreview() async throws {
+    @Test("首次导入并重排后真实引擎以静音播放预览曲目", arguments: [false, true])
+    func firstPlayAfterReorderUsesPreview(delayStart: Bool) async throws {
         let tracks = try (0..<3).map { _ in try makeSilentTrack(seconds: 4) }
         defer { for track in tracks { try? FileManager.default.removeItem(at: track.url) } }
         let data = try createTestDataService()
@@ -32,10 +32,43 @@ struct AudioEngineIntegrationTests {
         #expect(coordinator.playlistManager.track(at: 0)?.id != preview.id)
         #expect(coordinator.playbackStateManager.currentTrack?.id == preview.id)
 
-        core.setVolume(0)
+        coordinator.toggleMute()
+        if delayStart { try await Task.sleep(for: .milliseconds(550)) }
+        #expect(core.outputVolume == nil)
         coordinator.play()
         try #require(await waitUntil { core.currentTrack?.id == preview.id && core.getCurrentPlaybackTime() > 0.05 })
+        #expect(core.outputVolume == 0)
         #expect(coordinator.playbackStateManager.currentTrack?.id == preview.id)
+    }
+
+    @Test("真实输出在首次加载时使用最新音量，滑块合并，静音立即生效")
+    func initialVolumeAndMute() async throws {
+        let track = try makeSilentTrack(seconds: 3)
+        defer { try? FileManager.default.removeItem(at: track.url) }
+        let data = try createTestDataService()
+        let core = AudioPlayerCore()
+        let coordinator = makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
+            dataService: data, playerCore: core)
+        let viewModel = PlayerViewModel(coordinator: coordinator)
+        defer { core.prepareForTrackSwitch() }
+
+        viewModel.volume = 0.25
+        #expect(core.outputVolume == nil)
+        try #require(await core.loadTrack(track))
+        #expect(core.outputVolume == 0.25)
+
+        viewModel.volume = 0.75
+        viewModel.volume = 0.5
+        #expect(core.outputVolume == 0.25)
+        try #require(await waitUntil { core.outputVolume == 0.5 })
+        viewModel.volume = 0.25
+        viewModel.toggleMute()
+        #expect(core.outputVolume == 0)
+        try await Task.sleep(for: .milliseconds(550))
+        #expect(core.outputVolume == 0)
+        viewModel.toggleMute()
+        #expect(viewModel.volume == 0.25)
+        #expect(core.outputVolume == 0.25)
     }
 
     @Test("慢封面期间保留手动暂停与恢复意图", arguments: [false, true])
@@ -68,6 +101,7 @@ struct AudioEngineIntegrationTests {
         }
         try #require(await waitUntil { cover.isWaiting })
         #expect(!core.isPlaying && coordinator.playbackStateManager.currentTrackID == track.id)
+        if restoring { #expect(core.outputVolume == 0) }
         if restoring { coordinator.play() } else { coordinator.pause() }
         #expect(!core.isPlaying)
         let image = NSImage(size: NSSize(width: 8, height: 8))
@@ -162,7 +196,7 @@ struct AudioEngineIntegrationTests {
         #expect(core.getCurrentPlaybackTime() == 0)
         // A new session must remain usable and keep the user's volume.
         #expect(await core.loadTrack(first))
-        #expect(core.volume == 0)
+        #expect(core.outputVolume == 0)
         core.play()
         #expect(await waitUntil { core.getCurrentPlaybackTime() > 0 })
         core.prepareForTrackSwitch()

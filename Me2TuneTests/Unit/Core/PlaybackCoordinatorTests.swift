@@ -1163,7 +1163,7 @@ private final class MockAudioPlayerCore: AudioPlayerCoreProtocol {
         delegate?.playerCoreDidConfirmSeek(to: time)
     }
 
-    func setVolume(_ volume: Double) {}
+    func setVolume(_ volume: Double, immediately: Bool) {}
 
     func prepareForTrackSwitch() {
         prepareCallCount += 1

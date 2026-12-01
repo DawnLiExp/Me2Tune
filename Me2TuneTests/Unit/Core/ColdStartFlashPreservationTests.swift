@@ -178,7 +178,7 @@ private final class StubAudioPlayerCore: AudioPlayerCoreProtocol {
     func play() { isPlaying = true }
     func pause() { isPlaying = false }
     func seek(to time: TimeInterval) {}
-    func setVolume(_ volume: Double) {}
+    func setVolume(_ volume: Double, immediately: Bool) {}
     func prepareForTrackSwitch() {}
     func getCurrentPlaybackTime() -> TimeInterval { 0 }
 }

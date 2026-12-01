@@ -340,7 +340,7 @@ private final class TagEditorPlaybackCore: AudioPlayerCoreProtocol {
     func pause() { isPlaying = false; delegate?.playerCoreDidUpdatePlaybackState(false) }
     func prepareForTrackSwitch() { stopCount += 1; pause() }
     func seek(to time: TimeInterval) {}
-    func setVolume(_ volume: Double) {}
+    func setVolume(_ volume: Double, immediately: Bool) {}
     func getCurrentPlaybackTime() -> TimeInterval { 0 }
 }
 

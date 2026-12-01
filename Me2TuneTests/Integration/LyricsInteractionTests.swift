@@ -237,7 +237,7 @@ private final class LyricsInteractionCore: AudioPlayerCoreProtocol {
         delegate?.playerCoreDidUpdateTime(currentTime: time, duration: 300)
         delegate?.playerCoreDidConfirmSeek(to: time)
     }
-    func setVolume(_ volume: Double) {}
+    func setVolume(_ volume: Double, immediately: Bool) {}
     func prepareForTrackSwitch() {}
     func getCurrentPlaybackTime() -> TimeInterval { currentTime }
 }

@@ -181,6 +181,7 @@ struct ContentView: View {
                 onNext: viewModel.next,
                 onSeek: viewModel.seek,
                 onToggleRepeat: viewModel.toggleRepeatMode,
+                onToggleMute: viewModel.toggleMute,
                 volume: $viewModel.volume
             )
             .fixedSize(horizontal: false, vertical: true)

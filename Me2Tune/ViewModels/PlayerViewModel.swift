@@ -84,8 +84,10 @@ final class PlayerViewModel {
 
     var volume: Double {
         get { coordinator.volume }
-        set { coordinator.volume = newValue }
+        set { coordinator.setVolume(newValue) }
     }
+
+    func toggleMute() { coordinator.toggleMute() }
 
     var currentFormat: AudioFormat {
         currentTrack?.format ?? .unknown

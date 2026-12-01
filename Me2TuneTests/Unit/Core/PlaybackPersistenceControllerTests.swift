@@ -18,11 +18,9 @@ struct PlaybackPersistenceControllerTests {
 
         let controller = PlaybackPersistenceController(
             saveDebounce: .milliseconds(40),
-            volumeDebounce: .milliseconds(20),
             saveHandler: {
                 saveCount += 1
-            },
-            volumeApplyHandler: { _ in }
+            }
         )
 
         controller.scheduleSave()
@@ -34,30 +32,6 @@ struct PlaybackPersistenceControllerTests {
 
         #expect(didSave)
         #expect(saveCount == 1)
-    }
-
-    @Test("scheduleVolumeApply 去抖只应用最后一次")
-    func testVolumeDebounce() async {
-        var appliedVolumes: [Double] = []
-
-        let controller = PlaybackPersistenceController(
-            saveDebounce: .milliseconds(20),
-            volumeDebounce: .milliseconds(40),
-            saveHandler: {},
-            volumeApplyHandler: { volume in
-                appliedVolumes.append(volume)
-            }
-        )
-
-        controller.scheduleVolumeApply(0.2)
-        controller.scheduleVolumeApply(0.6)
-
-        let didApply = await waitUntil {
-            !appliedVolumes.isEmpty
-        }
-
-        #expect(didApply)
-        #expect(appliedVolumes.last == 0.6)
     }
 
     private func waitUntil(

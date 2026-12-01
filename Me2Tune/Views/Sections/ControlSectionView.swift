@@ -25,13 +25,13 @@ struct ControlSectionView: View {
     let onNext: () -> Void
     let onSeek: (TimeInterval) -> Void
     let onToggleRepeat: () -> Void
+    let onToggleMute: () -> Void
     
     @Binding var volume: Double
     
     @State private var isSeekingManually = false
     @State private var manualSeekValue: TimeInterval = 0
     @State private var isHoveringTrackInfo = false
-    @State private var volumeBeforeMute: Double = 0.7
     @State private var hoverDelayTask: Task<Void, Never>?
     @Environment(\.playbackProgressState) private var playbackProgressState
     
@@ -232,7 +232,7 @@ struct ControlSectionView: View {
     
     private var volumeControl: some View {
         HStack(spacing: 8) {
-            Button(action: toggleMute) {
+            Button(action: onToggleMute) {
                 Image(systemName: volumeIcon)
                     .font(.system(size: 14, weight: .medium))
                     .foregroundColor(.secondaryText)
@@ -257,15 +257,6 @@ struct ControlSectionView: View {
             return "speaker.wave.2.fill"
         default:
             return "speaker.wave.3.fill"
-        }
-    }
-    
-    private func toggleMute() {
-        if volume > 0 {
-            volumeBeforeMute = volume
-            volume = 0
-        } else {
-            volume = max(volumeBeforeMute, 0.1)
         }
     }
     
@@ -398,6 +389,7 @@ struct ControlSectionView: View {
         onNext: {},
         onSeek: { _ in },
         onToggleRepeat: {},
+        onToggleMute: {},
         volume: .constant(0.7)
     )
     .padding()
@@ -418,6 +410,7 @@ struct ControlSectionView: View {
         onNext: {},
         onSeek: { _ in },
         onToggleRepeat: {},
+        onToggleMute: {},
         volume: .constant(0.7)
     )
     .padding()

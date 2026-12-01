@@ -234,7 +234,7 @@ struct MiniPlayerView: View {
     
     private func volumeControl(volume: Binding<Double>) -> some View {
         HStack(spacing: 6) {
-            Button(action: toggleMute) {
+            Button(action: playerViewModel.toggleMute) {
                 Image(systemName: volumeIcon)
                     .font(.system(size: 11, weight: .medium))
                     .foregroundColor(miniTheme.colors.controlButtonColor)
@@ -248,8 +248,6 @@ struct MiniPlayerView: View {
         .frame(height: 24, alignment: .center)
     }
     
-    @State private var volumeBeforeMute: Double = 0.7
-    
     private var volumeIcon: String {
         switch playerViewModel.volume {
         case 0:
@@ -260,15 +258,6 @@ struct MiniPlayerView: View {
             return "speaker.wave.2.fill"
         default:
             return "speaker.wave.3.fill"
-        }
-    }
-    
-    private func toggleMute() {
-        if playerViewModel.volume > 0 {
-            volumeBeforeMute = playerViewModel.volume
-            playerViewModel.volume = 0
-        } else {
-            playerViewModel.volume = max(volumeBeforeMute, 0.1)
         }
     }
     

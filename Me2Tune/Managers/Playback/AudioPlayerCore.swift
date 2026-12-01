@@ -57,7 +57,9 @@ final class AudioPlayerCore: NSObject {
     typealias RepeatMode = Me2Tune.RepeatMode
     
     var repeatMode: RepeatMode = .off
-    var volume: Double = 0.7
+    private var requestedVolume = 0.7
+    private var volumeTask: Task<Void, Never>?
+    var outputVolume: Float? { player?.volume }
     
     override init() {
         super.init()
@@ -73,7 +75,10 @@ final class AudioPlayerCore: NSObject {
     
     // MARK: - Playback Control
     
-    deinit { eventTask?.cancel() }
+    deinit {
+        eventTask?.cancel()
+        volumeTask?.cancel()
+    }
 
     func loadTrack(_ track: AudioTrack, startingAt time: TimeInterval = 0) async -> Bool {
         let loadStartedAt = CFAbsoluteTimeGetCurrent()
@@ -218,13 +223,26 @@ final class AudioPlayerCore: NSObject {
         delegate?.playerCoreDidConfirmSeek(to: time)
     }
 
-    func setVolume(_ volume: Double) {
+    func setVolume(_ volume: Double, immediately: Bool = true) {
+        requestedVolume = volume
+        volumeTask?.cancel()
+        guard player != nil else { return }
+        if immediately {
+            applyRequestedVolume()
+            return
+        }
+        volumeTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            self?.applyRequestedVolume()
+        }
+    }
+
+    private func applyRequestedVolume() {
         guard let player else { return }
-        
         do {
-            try player.setVolume(Float(volume))
-            self.volume = volume
-            let pct = String(format: "%.0f", volume * 100)
+            try player.setVolume(Float(requestedVolume))
+            let pct = String(format: "%.0f", requestedVolume * 100)
             logger.debug("🔊 Volume set to \(pct)%")
         } catch {
             logger.error("Failed to set volume: \(error)")
@@ -259,6 +277,7 @@ final class AudioPlayerCore: NSObject {
         
         player = AudioPlayer()
         player?.delegate = events
+        applyRequestedVolume()
         logger.debug("Audio player initialized")
     }
 }

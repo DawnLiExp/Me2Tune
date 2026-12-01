@@ -129,10 +129,17 @@ final class PlaybackCoordinator {
         loadController.modesChanged()
     }
 
-    var volume: Double = 0.7 {
-        didSet {
-            persistenceController.scheduleVolumeApply(volume)
-        }
+    private(set) var volume = 0.7
+    @ObservationIgnored private var volumeBeforeMute = 0.7
+
+    func setVolume(_ value: Double, immediately: Bool = false) {
+        if volume > 0, value == 0 { volumeBeforeMute = volume }
+        volume = value
+        playerCore.setVolume(value, immediately: immediately)
+    }
+
+    func toggleMute() {
+        setVolume(volume == 0 ? max(volumeBeforeMute, 0.1) : 0, immediately: true)
     }
 
     let playbackProgressState = PlaybackProgressState()
@@ -216,9 +223,6 @@ final class PlaybackCoordinator {
         self.persistenceController = PlaybackPersistenceController(
             saveHandler: { [weak playbackStateManager, volumeProviderBox] in
                 playbackStateManager?.saveState(volume: volumeProviderBox.provider())
-            },
-            volumeApplyHandler: { [weak playerCore] volume in
-                playerCore?.setVolume(volume)
             }
         )
         volumeProviderBox.provider = { [weak self] in
@@ -457,8 +461,7 @@ final class PlaybackCoordinator {
 
         guard !isPlaybackBlockedForTagSave else { return false }
         if let savedVolume = restored.volume {
-            volume = savedVolume
-            playerCore.setVolume(savedVolume)
+            setVolume(savedVolume, immediately: true)
             let pct = String(format: "%.0f", savedVolume * 100)
             logger.debug("Restored volume: \(pct)%")
         }

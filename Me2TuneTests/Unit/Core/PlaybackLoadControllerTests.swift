@@ -334,7 +334,7 @@ private final class MockLoadPlayerCore: AudioPlayerCoreProtocol {
 
     func seek(to time: TimeInterval) {}
 
-    func setVolume(_ volume: Double) {}
+    func setVolume(_ volume: Double, immediately: Bool) {}
 
     func prepareForTrackSwitch() {}
 
