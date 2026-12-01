@@ -9,7 +9,6 @@ import SwiftUI
 
 struct ContentSectionView: View {
     @Binding var selectedTab: PlaylistTab
-    @Binding var isInAlbumDetail: Bool
     @Binding var isPlaylistCollapsed: Bool
     @Binding var selectedAlbumId: UUID?
 
@@ -28,7 +27,6 @@ struct ContentSectionView: View {
                 VStack(spacing: 0) {
                     TabSwitcherView(
                         selectedTab: $selectedTab,
-                        isInAlbumDetail: isInAlbumDetail,
                         playlistEmpty: playerViewModel.playlistManager.isEmpty,
                         collectionsEmpty: collectionManager.albums.isEmpty,
                         onExportPlaylist: onExportPlaylist,
@@ -77,8 +75,6 @@ struct ContentSectionView: View {
 
         ZStack {
             CollectionsGridView(
-                selectedTab: $selectedTab,
-                isInAlbumDetail: $isInAlbumDetail,
                 selectedAlbumId: $selectedAlbumId,
                 albums: collectionsAlbums,
                 isLoaded: collectionsLoaded,
@@ -174,7 +170,6 @@ struct ContentSectionView: View {
 
 struct TabSwitcherView: View {
     @Binding var selectedTab: PlaylistTab
-    let isInAlbumDetail: Bool
     let playlistEmpty: Bool
     let collectionsEmpty: Bool
 
@@ -345,7 +340,6 @@ struct TabSwitcherView: View {
 
     ContentSectionView(
         selectedTab: .constant(.playlist),
-        isInAlbumDetail: .constant(false),
         isPlaylistCollapsed: .constant(false),
         selectedAlbumId: .constant(nil),
         playerViewModel: playerViewModel,

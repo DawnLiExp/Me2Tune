@@ -28,7 +28,6 @@ struct ContentView: View {
     @State private var selectedTab: PlaylistTab = .playlist
     @State private var isPlaylistCollapsed = false
     @State private var isRotationEnabled = true
-    @State private var isInAlbumDetail = false
     @State private var selectedAlbumId: UUID?
     @State private var showSearchOverlay = false
     
@@ -188,7 +187,6 @@ struct ContentView: View {
 
             ContentSectionView(
                 selectedTab: $selectedTab,
-                isInAlbumDetail: $isInAlbumDetail,
                 isPlaylistCollapsed: $isPlaylistCollapsed,
                 selectedAlbumId: $selectedAlbumId,
                 playerViewModel: playerViewModel,
@@ -229,13 +227,7 @@ struct ContentView: View {
         case .openAlbum(let album):
             withAnimation(.easeInOut(duration: 0.25)) {
                 selectedTab = .collections
-            }
-            
-            Task {
-                try? await Task.sleep(for: .milliseconds(100))
-                await MainActor.run {
-                    selectedAlbumId = album.id
-                }
+                selectedAlbumId = album.id
             }
         }
     }

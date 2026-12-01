@@ -11,8 +11,6 @@ import UniformTypeIdentifiers
 
 struct CollectionsGridView: View {
     @Environment(CollectionManager.self) private var collectionManager
-    @Binding var selectedTab: PlaylistTab
-    @Binding var isInAlbumDetail: Bool
     @Binding var selectedAlbumId: UUID?
     let albums: [Album]
     let isLoaded: Bool
@@ -26,8 +24,7 @@ struct CollectionsGridView: View {
     let onTrackAddedToPlaylist: (AudioTrack) -> Void
     let onEnsureLoaded: () async -> Void
     
-    @State private var selectedAlbum: Album?
-    @State private var selectedAlbumArtwork: NSImage?
+    @State private var cardArtwork: (revision: UUID, image: NSImage)?
     @State private var renamingAlbumId: UUID?
     @State private var renameText = ""
     @State private var renameSessionID = UUID()
@@ -48,6 +45,7 @@ struct CollectionsGridView: View {
     // MARK: - Body
     
     var body: some View {
+        let selectedAlbum = selectedAlbumId.flatMap { id in albums.first { $0.id == id } }
         // ZStack 保持 albumGridView 始终驻留渲染树，避免 LazyVGrid 重建导致 cell 飞入动画
         ZStack {
             albumGridView
@@ -55,17 +53,16 @@ struct CollectionsGridView: View {
                 .offset(x: selectedAlbum != nil ? -100 : 0)
                 .disabled(selectedAlbum != nil)
             
-            if let selected = selectedAlbum {
-                let album = collectionManager.albums.first { $0.id == selected.id } ?? selected
+            if let album = selectedAlbum {
                 AlbumDetailView(
                     album: album,
-                    artwork: album.tracks.first?.metadataRevision == selected.tracks.first?.metadataRevision ? selectedAlbumArtwork : nil,
+                    artwork: cardArtwork?.revision == album.tracks.first?.metadataRevision ? cardArtwork?.image : nil,
                     playingSource: playingSource,
                     currentIndex: currentIndex,
                     onBack: {
                         withAnimation(.easeInOut(duration: 0.25)) {
-                            selectedAlbum = nil
-                            selectedAlbumArtwork = nil
+                            selectedAlbumId = nil
+                            cardArtwork = nil
                         }
                     },
                     onTrackTap: { index in
@@ -78,49 +75,27 @@ struct CollectionsGridView: View {
                         onTrackAddedToPlaylist(track)
                     }
                 )
+                .id(album.id)
                 .transition(.move(edge: .trailing).combined(with: .opacity))
                 .zIndex(1)
             }
         }
         .task {
             // Prevent background ZStack view from triggering load before user selects this tab
-            if selectedTab == .collections {
+            if isActiveTab {
                 await onEnsureLoaded()
             }
         }
-        .onChange(of: selectedTab) { _, newValue in
-            if newValue == .collections {
+        .onChange(of: isActiveTab) { _, active in
+            if active {
                 Task { await onEnsureLoaded() }
             }
         }
 
-        // MARK: - State Synchronization and Restoration
-        
-        .onChange(of: selectedAlbum) { _, newValue in
-            isInAlbumDetail = (newValue != nil)
-            selectedAlbumId = newValue?.id
-        }
-        
-        // When selectedAlbumId is updated externally (e.g., by search), sync selectedAlbum
-        // artwork 为 nil：由 AlbumDetailView.task 冷启动路径异步补全
-        .onChange(of: selectedAlbumId) { _, newId in
-            if let newId, selectedAlbum?.id != newId {
-                if let album = albums.first(where: { $0.id == newId }) {
-                    selectedAlbum = album
-                }
-            } else if newId == nil {
-                selectedAlbum = nil
-                selectedAlbumArtwork = nil
-            }
-        }
-        
-        // Fallback: Actively restore state when view reconstruction causes inconsistency
-        .task(id: selectedAlbumId) {
-            if let id = selectedAlbumId,
-               selectedAlbum == nil,
-               let album = albums.first(where: { $0.id == id })
-            {
-                selectedAlbum = album
+        .onChange(of: isLoaded && selectedAlbumId != nil && selectedAlbum == nil, initial: true) { _, missing in
+            if missing {
+                selectedAlbumId = nil
+                cardArtwork = nil
             }
         }
         
@@ -185,9 +160,13 @@ struct CollectionsGridView: View {
                                     album: album,
                                     isDragging: draggingAlbumId == album.id,
                                     onTap: { artwork in
-                                        selectedAlbumArtwork = artwork
+                                        if let artwork, let revision = album.tracks.first?.metadataRevision {
+                                            cardArtwork = (revision, artwork)
+                                        } else {
+                                            cardArtwork = nil
+                                        }
                                         withAnimation(.easeInOut(duration: 0.25)) {
-                                            selectedAlbum = album
+                                            selectedAlbumId = album.id
                                         }
                                     },
                                     onRename: {
@@ -372,8 +351,6 @@ struct AlbumDropDelegate: DropDelegate {
 
 #Preview {
     CollectionsGridView(
-        selectedTab: .constant(.collections),
-        isInAlbumDetail: .constant(false),
         selectedAlbumId: .constant(nil),
         albums: [],
         isLoaded: true,
