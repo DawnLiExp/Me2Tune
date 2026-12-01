@@ -437,8 +437,12 @@ struct CollectionManagerTests {
         try "audio".write(to: sub1File, atomically: true, encoding: .utf8)
         try "audio".write(to: sub2File, atomically: true, encoding: .utf8)
         
+        await manager.addAlbum(from: rootFile)
+        #expect(manager.albums.map { $0.folderURL?.path } == [tempDir.path])
+        #expect(manager.albums.first?.tracks.map { $0.url.lastPathComponent } == [rootFile.lastPathComponent])
+
         await manager.addAlbum(from: tempDir)
-        
+
         // 应该创建 3 个专辑（根目录 + 2个子目录）
         #expect(manager.albumCount == 3)
     }

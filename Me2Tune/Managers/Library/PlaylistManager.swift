@@ -98,15 +98,12 @@ final class PlaylistManager {
     func addTracks(urls: [URL]) async -> AddTracksResult {
         let startTime = CFAbsoluteTimeGetCurrent()
 
-        let allAudioURLs = expandAndFilterAudioURLs(urls)
+        let sortedURLs = await Self.sortedAudioURLs(from: urls)
 
-        guard !allAudioURLs.isEmpty else {
+        guard !sortedURLs.isEmpty else {
             logger.warning("No valid audio files found")
             return AddTracksResult(newTracksCount: 0, firstNewTrackIndex: nil, existingTrackIndices: [:])
         }
-
-        var seen: Set<String> = []
-        let sortedURLs = sortURLsByDirectory(allAudioURLs.filter { seen.insert($0.absoluteString).inserted })
 
         // Build URL lookup for deduplication against current entries
         let existingURLMap: [String: Int] = Dictionary(
@@ -259,7 +256,8 @@ final class PlaylistManager {
 
     // MARK: - Private Methods - URL Processing
 
-    private func expandAndFilterAudioURLs(_ urls: [URL]) -> [URL] {
+    @concurrent
+    private static func sortedAudioURLs(from urls: [URL]) async -> [URL] {
         let fileManager = FileManager.default
         var allAudioURLs: [URL] = []
 
@@ -284,11 +282,8 @@ final class PlaylistManager {
             }
         }
 
-        return allAudioURLs
-    }
-
-    private func sortURLsByDirectory(_ urls: [URL]) -> [URL] {
-        let keys = urls.map { url in
+        var seen: Set<String> = []
+        let keys = allAudioURLs.filter { seen.insert($0.absoluteString).inserted }.map { url in
             (url: url, directory: url.deletingLastPathComponent().path, filename: url.lastPathComponent)
         }
         return keys.sorted { lhs, rhs in

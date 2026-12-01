@@ -127,38 +127,8 @@ final class CollectionManager {
     @discardableResult
     func addAlbum(from url: URL) async -> [AlbumImportFailure] {
         await ensureLoaded()
-        var failures: [AlbumImportFailure] = []
-        var isDirectory: ObjCBool = false
-        if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue {
-            await scanAndAddAlbums(at: url, failures: &failures)
-        } else {
-            await importAudioFiles(in: url.deletingLastPathComponent(), failures: &failures)
-        }
-        return failures
-    }
-
-    private func scanAndAddAlbums(at url: URL, failures: inout [AlbumImportFailure]) async {
-        await importAudioFiles(in: url, failures: &failures)
-        let fileManager = FileManager.default
-        let contents = (try? fileManager.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)) ?? []
-        for item in contents {
-            var isDirectory: ObjCBool = false
-            if fileManager.fileExists(atPath: item.path, isDirectory: &isDirectory), isDirectory.boolValue {
-                await scanAndAddAlbums(at: item, failures: &failures)
-            }
-        }
-    }
-
-    private func importAudioFiles(in folder: URL, failures: inout [AlbumImportFailure]) async {
-        guard !albums.contains(where: { $0.folderURL?.path == folder.path }) else { return }
-        let urls = scanFolderOnly(folder)
-        guard !urls.isEmpty else { return }
-        let tracks = await loadTracksFromURLs(urls)
-        do {
-            _ = try createAlbum(name: folder.lastPathComponent, folderURL: folder, tracks: tracks)
-        } catch {
-            failures.append(AlbumImportFailure(folder: folder, error: error))
-        }
+        let importedFolders = Set(albums.compactMap { $0.folderURL?.path })
+        return await importFolders(from: url, skipping: importedFolders)
     }
 
     private func createAlbum(name: String, folderURL: URL?, tracks: [AudioTrack]) throws(AppError) -> Album? {
@@ -276,13 +246,37 @@ final class CollectionManager {
 
     // MARK: - File Scanning
 
-    private func scanFolderOnly(_ folderURL: URL) -> [URL] {
+    @concurrent
+    private func importFolders(from url: URL, skipping importedFolders: Set<String>) async -> [AlbumImportFailure] {
         let fileManager = FileManager.default
-        let contents = (try? fileManager.contentsOfDirectory(at: folderURL, includingPropertiesForKeys: nil)) ?? []
+        var isDirectory: ObjCBool = false
+        let recursive = fileManager.fileExists(atPath: url.path, isDirectory: &isDirectory) && isDirectory.boolValue
+        var folders = [recursive ? url : url.deletingLastPathComponent()]
+        var failures: [AlbumImportFailure] = []
 
-        return contents.filter { url in
-            AudioFileSupport.isSupportedAudioFile(url)
-        }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        while let folder = folders.popLast() {
+            let needsTracks = !importedFolders.contains(folder.path)
+            guard recursive || needsTracks else { continue }
+            let contents = (try? fileManager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            var audioFiles: [URL] = []
+            // Visit children in the directory's original order when popping the stack.
+            for item in contents.reversed() {
+                if recursive, fileManager.fileExists(atPath: item.path, isDirectory: &isDirectory), isDirectory.boolValue {
+                    folders.append(item)
+                } else if needsTracks, AudioFileSupport.isSupportedAudioFile(item) {
+                    audioFiles.append(item)
+                }
+            }
+            guard !audioFiles.isEmpty else { continue }
+            audioFiles.sort { $0.lastPathComponent < $1.lastPathComponent }
+            let tracks = await loadTracksFromURLs(audioFiles)
+            do {
+                _ = try await createAlbum(name: folder.lastPathComponent, folderURL: folder, tracks: tracks)
+            } catch {
+                failures.append(AlbumImportFailure(folder: folder, error: error))
+            }
+        }
+        return failures
     }
 
     private func loadTracksFromURLs(_ urls: [URL]) async -> [AudioTrack] {

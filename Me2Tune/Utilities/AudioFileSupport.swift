@@ -7,7 +7,7 @@
 
 import Foundation
 
-enum AudioFileSupport {
+nonisolated enum AudioFileSupport {
     static let supportedExtensions: Set<String> = [
         "mp3",
         "m4a",
