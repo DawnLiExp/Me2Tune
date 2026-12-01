@@ -172,7 +172,10 @@ final class CollectionManager {
         }
 
         var byURL = try writer.findTracks(byURLs: tracks.map { $0.url.absoluteString })
-        let stored = SDAlbum(name: name, folderURLString: folderURL?.absoluteString, displayOrder: albums.count)
+        var lastAlbum = FetchDescriptor<SDAlbum>(sortBy: [SortDescriptor(\.displayOrder, order: .reverse)])
+        lastAlbum.fetchLimit = 1
+        let nextOrder = (try writer.fetch(lastAlbum).first?.displayOrder ?? -1) + 1
+        let stored = SDAlbum(name: name, folderURLString: folderURL?.absoluteString, displayOrder: nextOrder)
         writer.insert(stored)
         for (index, track) in tracks.enumerated() {
             let key = track.url.absoluteString
@@ -212,18 +215,18 @@ final class CollectionManager {
 
     func moveAlbum(from source: Int, to destination: Int) throws(AppError) {
         guard albums.indices.contains(source), albums.indices.contains(destination), source != destination else { return }
-        let start = min(source, destination)
-        let range = start...max(source, destination)
-        var reordered = Array(albums[range])
-        let moved = reordered.remove(at: source - start)
-        reordered.insert(moved, at: destination - start)
+        var reordered = albums
+        let moved = reordered.remove(at: source)
+        reordered.insert(moved, at: destination)
+
         let writer = dataService.makeLibraryWriter()
-        for (offset, album) in reordered.enumerated() {
-            guard let stored = try storedAlbum(album.id, using: writer) else { throw .persistenceFailed("reorder albums") }
-            stored.displayOrder = start + offset
+        let storedByID = Dictionary(uniqueKeysWithValues: try writer.fetchAlbums().map { ($0.stableId, $0) })
+        for (index, album) in reordered.enumerated() {
+            guard let stored = storedByID[album.id] else { throw .persistenceFailed("reorder albums") }
+            if stored.displayOrder != index { stored.displayOrder = index }
         }
         try writer.save()
-        albums.replaceSubrange(range, with: reordered)
+        albums = reordered
     }
 
     func clearAllAlbums() throws(AppError) {

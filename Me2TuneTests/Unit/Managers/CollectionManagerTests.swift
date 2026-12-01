@@ -524,6 +524,57 @@ struct CollectionManagerTests {
         #expect(dbAlbums[2].displayOrder == 2)
     }
     
+    @Test("旧专辑序号并列和断档时，追加和拖动后的顺序可重开恢复")
+    func albumOrderSurvivesLegacyGapsAndTies() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = directory.appendingPathComponent("library.store")
+        func persistedOrder() throws -> [(id: UUID, order: Int)] {
+            let reader = try createSQLiteTestDataService(at: store)
+            return try withExtendedLifetime(reader) {
+                try reader.fetchAlbums().map { ($0.stableId, $0.displayOrder) }
+            }
+        }
+
+        let data = try createSQLiteTestDataService(at: store)
+        let first = SDAlbum.makeSample(name: "A", displayOrder: 0)
+        let tied = ["B", "C"].map { SDAlbum.makeSample(name: $0, displayOrder: 3) }
+            .sorted { $0.stableId < $1.stableId }
+        let last = SDAlbum.makeSample(name: "D", displayOrder: 7)
+        for album in [first, tied[1], tied[0], last] { data.insert(album) }
+        try data.save()
+
+        let collection = CollectionManager(dataService: data)
+        await collection.ensureLoaded()
+        let initialIDs = [first.stableId, tied[0].stableId, tied[1].stableId, last.stableId]
+        #expect(collection.albums.map(\.id) == initialIDs)
+        #expect(try persistedOrder().map(\.id) == initialIDs)
+
+        try collection.removeAlbum(id: tied[0].stableId)
+        let song = SDTrack.makeSample().toAudioTrack()
+        let newID = try #require(try await collection.addAlbumFromPlaylist(name: "E", tracks: [song]))
+        let appendedIDs = [first.stableId, tied[1].stableId, last.stableId, newID]
+        #expect(collection.albums.map(\.id) == appendedIDs)
+
+        let readOnly = try createSQLiteTestDataService(at: store, allowsSave: false)
+        let stored = try readOnly.fetchAlbums()
+        #expect(stored.map(\.stableId) == appendedIDs)
+        #expect(stored.map(\.displayOrder) == [0, 3, 7, 8])
+        let readOnlyCollection = CollectionManager(dataService: readOnly)
+        await readOnlyCollection.ensureLoaded()
+        #expect(throws: AppError.self) { try readOnlyCollection.moveAlbum(from: 3, to: 2) }
+        #expect(readOnlyCollection.albums.map(\.id) == appendedIDs)
+        #expect(try persistedOrder().map(\.order) == [0, 3, 7, 8])
+
+        try collection.moveAlbum(from: 3, to: 2)
+        let movedIDs = [first.stableId, tied[1].stableId, newID, last.stableId]
+        #expect(collection.albums.map(\.id) == movedIDs)
+        let reopened = try persistedOrder()
+        #expect(reopened.map(\.id) == movedIDs)
+        #expect(reopened.map(\.order) == [0, 1, 2, 3])
+    }
+
     @Test("移动专辑 - 相同位置")
     func testMoveAlbumSamePosition() async throws {
         let (manager, _, _) = try setupWithAlbums(count: 3)

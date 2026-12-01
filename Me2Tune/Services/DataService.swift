@@ -172,7 +172,7 @@ final class DataService: DataServiceProtocol {
 
     func fetchAlbums() throws(AppError) -> [SDAlbum] {
         let descriptor = FetchDescriptor<SDAlbum>(
-            sortBy: [SortDescriptor(\.displayOrder)]
+            sortBy: [SortDescriptor(\.displayOrder), SortDescriptor(\.stableId)]
         )
         do {
             return try modelContext.fetch(descriptor)
