@@ -209,8 +209,8 @@ extension PlaylistManagerTests {
         try Data("audio data".utf8).write(to: broken)
         let urls = [valid, missing, broken, valid]
         var singles: [AudioTrack] = []
-        for url in urls { singles.append(await AudioTrack(url: url)) }
-        let batch = await AudioTrack.readForPlaylistImport(urls)
+        for url in urls { singles.append(TrackImportReader.read(url)) }
+        let batch = await TrackImportReader.readBatch(urls)
 
         #expect(batch.map(\.url) == urls)
         #expect(batch.count == singles.count)
@@ -239,7 +239,7 @@ extension PlaylistManagerTests {
             #expect(fallback.format.sampleRate == nil && fallback.format.bitDepth == nil)
             #expect(fallback.format.channels == nil)
         }
-        let empty = await AudioTrack.readForPlaylistImport([])
+        let empty = await TrackImportReader.readBatch([])
         #expect(empty.isEmpty)
     }
 

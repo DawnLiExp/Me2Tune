@@ -134,7 +134,7 @@ struct AudioEngineIntegrationTests {
             for channel in 0..<2 { buffer.floatChannelData?[channel].initialize(repeating: 0, count: Int(buffer.frameLength)) }
             try output.write(from: buffer)
         }
-        let next = await AudioTrack(url: url)
+        let next = TrackImportReader.read(url)
         let data = try createTestDataService()
         for (index, track) in [first, next].enumerated() {
             let stored = SDTrack(from: track)

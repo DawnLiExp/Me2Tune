@@ -289,7 +289,7 @@ struct PlaybackCoordinatorTests {
     func activationSavesWhileArtworkIsSuspended(editTags: Bool) async throws {
         let (url, tags) = try TrackTagServiceTests().setup("id3v3.mp3")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-        let successor = await AudioTrack(url: url)
+        let successor = TrackImportReader.read(url)
         let other = makeTracks(count: 2)
         let album = makeAlbum(with: [other[0], successor, other[1]])
         let data = try createTestDataService()

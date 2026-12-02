@@ -34,7 +34,7 @@ struct TagEditorModelTests {
         let data = FailingTagDataService(base: try createTestDataService())
         let reference = useAlias ? dir.appendingPathComponent("alias.m4a") : url
         if useAlias { try FileManager.default.createSymbolicLink(at: reference, withDestinationURL: url) }
-        let dto = await AudioTrack(url: reference)
+        let dto = TrackImportReader.read(reference)
         let record = SDTrack(from: dto)
         record.isInPlaylist = true; record.playlistOrder = 7
         data.insert(record); try data.save()

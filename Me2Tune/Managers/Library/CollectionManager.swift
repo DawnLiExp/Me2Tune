@@ -283,7 +283,7 @@ final class CollectionManager {
         await withTaskGroup(of: (Int, AudioTrack).self) { group in
             for (index, url) in urls.enumerated() {
                 group.addTask {
-                    let track = await AudioTrack(url: url)
+                    let track = TrackImportReader.read(url)
                     return (index, track)
                 }
             }

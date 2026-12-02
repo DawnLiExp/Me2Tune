@@ -286,8 +286,8 @@ struct CollectionManagerTests {
         try "dummy".write(to: file1, atomically: true, encoding: .utf8)
         try "dummy".write(to: file2, atomically: true, encoding: .utf8)
         
-        let track1 = await AudioTrack(url: file1)
-        let track2 = await AudioTrack(url: file2)
+        let track1 = TrackImportReader.read(file1)
+        let track2 = TrackImportReader.read(file2)
         
         let albumId = try await manager.addAlbumFromPlaylist(name: "Playlist Album", tracks: [track1, track2])
         

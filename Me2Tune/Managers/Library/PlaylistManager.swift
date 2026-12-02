@@ -62,8 +62,8 @@ final class PlaylistManager {
 
     init(
         dataService: DataServiceProtocol = DataService.shared,
-        metadataLoader: @escaping @Sendable ([URL]) async -> [AudioTrack] = {
-            await AudioTrack.readForPlaylistImport($0)
+        metadataLoader: @escaping @Sendable ([URL]) async -> [AudioTrack] = { urls in
+            await TrackImportReader.readBatch(urls)
         }
     ) {
         self.dataService = dataService

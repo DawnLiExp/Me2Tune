@@ -6,10 +6,6 @@
 //
 
 import Foundation
-import OSLog
-import SFBAudioEngine
-
-private nonisolated let logger = Logger.audio
 
 // MARK: - Audio Format
 
@@ -70,81 +66,7 @@ struct AudioTrack: Identifiable, Equatable, Sendable {
     let bookmark: Data?
     let metadataRevision: UUID
     
-    init(url: URL) async {
-        self.init(reading: url)
-    }
-
-    private nonisolated init(reading url: URL) {
-        self.id = UUID()
-        self.metadataRevision = UUID()
-        self.url = url
-        
-        self.bookmark = try? url.bookmarkData(
-            options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
-            includingResourceValuesForKeys: nil,
-            relativeTo: nil
-        )
-        
-        // 提取元数据和格式信息
-        if let audioFile = try? AudioFile(readingPropertiesAndMetadataFrom: url) {
-            let metadata = audioFile.metadata
-            let properties = audioFile.properties
-            
-            // 标题
-            let metadataTitle = metadata.title?.trimmingCharacters(in: .whitespacesAndNewlines)
-            self.title = (metadataTitle?.isEmpty == false) ? metadataTitle! : url.deletingPathExtension().lastPathComponent
-            
-            // 艺术家
-            let metadataArtist = metadata.artist?.trimmingCharacters(in: .whitespacesAndNewlines)
-            self.artist = (metadataArtist?.isEmpty == false) ? metadataArtist : nil
-            
-            self.albumTitle = metadata.albumTitle
-            self.duration = properties.duration ?? 0
-            
-            // 提取音频格式信息
-            let codec = properties.formatName
-            let bitrate = estimateBitrate(url: url, duration: properties.duration ?? 0)
-            let sampleRate = properties.sampleRate
-            let channels = properties.channelCount.map(Int.init)
-            
-            self.format = AudioFormat(
-                codec: codec,
-                bitrate: bitrate,
-                sampleRate: sampleRate,
-                bitDepth: nil,
-                channels: channels
-            )
-            
-            let trackTitle = self.title
-            let trackArtist = self.artist ?? "Unknown"
-            logger.debug("Loaded track: \(trackTitle) - \(trackArtist)")
-        } else {
-            // 降级处理
-            self.title = url.deletingPathExtension().lastPathComponent
-            self.artist = nil
-            self.albumTitle = nil
-            self.duration = 0
-            self.format = .unknown
-            
-            let filename = url.lastPathComponent
-            logger.warning("Failed to read metadata for: \(filename)")
-        }
-    }
-
-    @concurrent
-    static func readForPlaylistImport(_ urls: [URL]) async -> [AudioTrack] {
-        var tracks: [AudioTrack] = []
-        tracks.reserveCapacity(urls.count)
-        for url in urls {
-            tracks.append(autoreleasepool { AudioTrack(reading: url) })
-        }
-        return tracks
-    }
-
-    
-    // MARK: - Internal Initializer (for DTO conversion / testing / preview)
-
-    init(
+    nonisolated init(
         id: UUID,
         url: URL,
         title: String,
@@ -166,37 +88,7 @@ struct AudioTrack: Identifiable, Equatable, Sendable {
         self.metadataRevision = metadataRevision
     }
 
-    func resolveURL() -> URL? {
-        guard let bookmark else { return url }
-        
-        var isStale = false
-        guard let resolved = try? URL(
-            resolvingBookmarkData: bookmark,
-            options: .withSecurityScope,
-            relativeTo: nil,
-            bookmarkDataIsStale: &isStale
-        ) else {
-            return nil
-        }
-        
-        return resolved
-    }
-    
     static func == (lhs: AudioTrack, rhs: AudioTrack) -> Bool {
         lhs.id == rhs.id
     }
-}
-
-// MARK: - Format Extraction Helpers
-
-private nonisolated func estimateBitrate(url: URL, duration: TimeInterval) -> Int? {
-    guard duration > 0 else { return nil }
-    
-    guard let fileSize = try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? UInt64 else {
-        return nil
-    }
-    
-    // bitrate (kbps) = 文件大小 (bytes) * 8 / 时长 (seconds) / 1000
-    let bitrateKbps = Int(Double(fileSize) * 8 / duration / 1000)
-    return bitrateKbps > 0 ? bitrateKbps : nil
 }
