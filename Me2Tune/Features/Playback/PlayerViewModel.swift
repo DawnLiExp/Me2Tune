@@ -204,6 +204,10 @@ final class PlayerViewModel {
         try coordinator.clearPlaylist()
     }
 
+    func clearAllAlbums() throws(AppError) {
+        try coordinator.clearAllAlbums()
+    }
+
     func moveTrackInPlaylist(from source: Int, to destination: Int) throws(AppError) {
         try coordinator.moveTrackInPlaylist(from: source, to: destination)
     }

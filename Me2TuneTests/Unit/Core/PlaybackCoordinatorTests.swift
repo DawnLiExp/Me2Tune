@@ -482,6 +482,42 @@ struct PlaybackCoordinatorTests {
         #expect(coordinator.playbackOrder.ids.isEmpty)
     }
 
+    @Test("清空已暂停的专辑后退出旧会话，主动切歌从 Playlist 开始")
+    func clearPausedAlbum() async throws {
+        let data = try createTestDataService()
+        let store = LibraryStore(dataService: data)
+        let tracks = makeTracks(count: 3)
+        _ = try store.appendPlaylistTracks([tracks[2]], startingAt: 0)
+        let saved = try store.createAlbum(name: "Album", folderURL: nil, tracks: tracks)
+        let album = try #require(saved)
+        let collection = CollectionManager(libraryStore: store)
+        let defaults = try #require(UserDefaults(suiteName: "ClearPausedAlbum.\(UUID())"))
+        let core = MockAudioPlayerCore()
+        let effects = RecordingPlaybackEffects()
+        let coordinator = makeTestPlaybackCoordinator(collectionManager: collection, dataService: data,
+            playerCore: core, defaults: defaults, effects: effects)
+        coordinator.playAlbum(album, startAt: 1)
+        try #require(await waitUntil { coordinator.isPlaying })
+        coordinator.pause()
+        coordinator.saveState()
+        let session = PlaybackSessionStore(defaults: defaults)
+        try #require(session.load()?.albumID == album.id)
+
+        try coordinator.clearAllAlbums()
+        #expect(!coordinator.hasPlaybackSession && coordinator.playbackStateManager.currentTrack == nil)
+        #expect(coordinator.playbackOrder.history.isEmpty && !coordinator.canGoPrevious)
+        #expect(effects.events.last == .cleared)
+        try #require(await waitUntil { session.load()?.sourceKind == .playlist })
+        #expect(session.load()?.albumID == nil && session.load()?.currentTrackID == nil)
+        let reopened = makeTestPlaybackCoordinator(collectionManager: CollectionManager(libraryStore: store),
+            dataService: data, playerCore: MockAudioPlayerCore(), defaults: defaults)
+        #expect(await reopened.restoreState() == false)
+        #expect(reopened.playbackStateManager.currentTrack == nil && !reopened.hasPlaybackSession)
+
+        coordinator.next()
+        #expect(await waitUntil { coordinator.isPlaying && coordinator.playbackStateManager.currentTrackID == tracks[2].id })
+    }
+
     @Test("只读曲库写入失败时维持队列、选曲和播放")
     func failedWritesPreservePlayback() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -496,6 +532,8 @@ struct PlaybackCoordinatorTests {
             writable.insert(record)
         }
         try writable.save()
+        let saved = try LibraryStore(dataService: writable).createAlbum(name: "Album", folderURL: nil, tracks: makeTracks(count: 2))
+        let album = try #require(saved)
         let readOnly = try createSQLiteTestDataService(at: store, allowsSave: false)
         let core = MockAudioPlayerCore()
         let collection = CollectionManager(dataService: readOnly)
@@ -513,12 +551,19 @@ struct PlaybackCoordinatorTests {
         let add = await coordinator.addTracksToPlaylist(urls: [extra])
         #expect(add.failure != nil && add.newTracksCount == 0 && add.firstNewTrackIndex == nil)
         await #expect(throws: AppError.self) { try await collection.addAlbumFromPlaylist(name: "Failed", tracks: original) }
-        #expect(collection.albums.isEmpty)
+        #expect(collection.albums.map(\.id) == [album.id])
         #expect(coordinator.isPlaying && core.playCallCount == 1)
         #expect(coordinator.playbackStateManager.currentTrackID == original[0].id)
         #expect(coordinator.playlistManager.tracks == original)
         #expect(try writable.fetchPlaylistTracks().map(\.stableId) == original.map(\.id))
-        #expect(try writable.albumCount() == 0)
+        coordinator.playAlbum(album, startAt: 1)
+        try #require(await waitUntil { core.playCallCount == 2 })
+        core.confirmSeek(to: 15)
+        #expect(throws: AppError.self) { try coordinator.clearAllAlbums() }
+        #expect(coordinator.isPlaying && core.getCurrentPlaybackTime() == 15)
+        #expect(coordinator.playbackStateManager.currentTrackID == album.tracks[1].id)
+        #expect(collection.albums.map(\.id) == [album.id])
+        #expect(try writable.albumCount() == 1)
     }
 
     @Test("切歌等待时排序通过 ID 提交，连续下一首仅最后请求生效")

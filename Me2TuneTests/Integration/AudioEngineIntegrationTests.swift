@@ -559,6 +559,44 @@ struct AudioEngineIntegrationTests {
         #expect(!coordinator.playbackOrder.history.contains(tracks[1].id))
     }
 
+    @Test("真实引擎清空专辑目录只停止专辑播放", arguments: [true, false])
+    func clearAlbumsDuringPlayback(playingAlbum: Bool) async throws {
+        let tracks = try [3.0, 1.2, 3.0].map { try makeSilentTrack(seconds: $0) }
+        defer { for track in tracks { try? FileManager.default.removeItem(at: track.url) } }
+        let data = try createTestDataService()
+        let store = LibraryStore(dataService: data)
+        let collection = CollectionManager(libraryStore: store)
+        _ = try await collection.addAlbumFromPlaylist(name: "Album", tracks: tracks)
+        let album = try #require(collection.albums.first)
+        if !playingAlbum { _ = try store.appendPlaylistTracks(tracks, startingAt: 0) }
+        let core = AudioPlayerCore()
+        let coordinator = makeTestPlaybackCoordinator(collectionManager: collection, dataService: data, playerCore: core)
+        let vm = PlayerViewModel(coordinator: coordinator)
+        defer { core.prepareForTrackSwitch() }
+
+        if playingAlbum { vm.playAlbum(album, startAt: 1) } else { vm.playPlaylistTrack(at: 1) }
+        try #require(await waitUntil { core.isPlaying && core.getCurrentPlaybackTime() > 0.05 && core.queuedTrackID == tracks[2].id })
+        let position = core.getCurrentPlaybackTime()
+        try vm.clearAllAlbums()
+        #expect(collection.albums.isEmpty)
+        #expect(try store.albums().isEmpty)
+        if playingAlbum {
+            #expect(!core.isPlaying && core.queuedTrackID == nil && vm.currentTrack == nil)
+            #expect(!coordinator.canGoNext && !coordinator.canGoPrevious)
+            vm.next()
+            vm.previous()
+            try await Task.sleep(for: .seconds(1.3))
+            #expect(!core.isPlaying && !coordinator.hasPlaybackSession && vm.currentTrack == nil)
+        } else {
+            #expect(core.queuedTrackID == tracks[2].id && vm.currentTrack?.id == tracks[1].id)
+            try #require(await waitUntil { vm.currentTrack?.id == tracks[1].id && core.getCurrentPlaybackTime() > position })
+            vm.next()
+            try #require(await waitUntil { core.isPlaying && core.currentTrack?.id == tracks[2].id })
+            vm.previous()
+            #expect(await waitUntil { core.isPlaying && core.currentTrack?.id == tracks[1].id })
+        }
+    }
+
     private func makeSilentTrack(seconds: Double, sampleRate: Double = 44_100) throws -> AudioTrack {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
         let format = try #require(AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2))

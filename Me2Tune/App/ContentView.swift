@@ -67,7 +67,7 @@ struct ContentView: View {
                     showClearCollectionsConfirm: $showClearCollectionsConfirm,
                     onExport: exportPlaylistToAlbum,
                     onClearPlaylist: { LibraryErrorAlert.perform("library_clear_playlist_failed") { try playerViewModel.clearPlaylist() } },
-                    onClearCollections: { LibraryErrorAlert.perform("library_clear_albums_failed") { try collectionManager.clearAllAlbums() } }
+                    onClearCollections: { LibraryErrorAlert.perform("library_clear_albums_failed") { try playerViewModel.clearAllAlbums() } }
                 ))
                 .onChange(of: playerViewModel.currentTrack?.id) { _, newID in
                     updateAlbumGlow(newID: newID)

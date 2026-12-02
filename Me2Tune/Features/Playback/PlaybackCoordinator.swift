@@ -107,6 +107,7 @@ final class PlaybackCoordinator {
 
     let playbackProgressState = PlaybackProgressState()
     let playlistManager: PlaylistManager
+    private let collectionManager: CollectionManager
     let playbackStateManager: PlaybackStateManager
 
     /// 同步探测是否存在已保存的会话快照（转发 sessionStore）
@@ -164,6 +165,7 @@ final class PlaybackCoordinator {
     ) {
         self.playbackOrder = playbackOrder
         self.defaults = defaults
+        self.collectionManager = collectionManager
         self.playlistManager = PlaylistManager(libraryStore: libraryStore)
         self.playbackStateManager = PlaybackStateManager(
             playlistManager: self.playlistManager,
@@ -381,22 +383,35 @@ final class PlaybackCoordinator {
 
     func clearPlaylist() throws(AppError) {
         guard !isPlaybackBlockedForTagSave else { return }
-        let isClearingCurrentSource = (playbackStateManager.playingSource == .playlist)
-
         try playlistManager.clearAll()
-        if isClearingCurrentSource {
-            stopLoading()
-        }
-
         playbackStateManager.handlePlaylistCleared()
         failedTrackRegistry.pruneStale(keeping: Set(playbackStateManager.currentTracks.map(\.id)))
-
-        if isClearingCurrentSource {
-            resetOrder()
-            effectsController.disableRemoteCommands()
-            effectsController.clearNowPlayingInfo()
-            persistenceController.scheduleSave()
+        if playbackStateManager.playingSource == .playlist {
+            stopAfterClearingSource()
         }
+    }
+
+    func clearAllAlbums() throws(AppError) {
+        try collectionManager.clearAllAlbums()
+        guard case .album = playbackStateManager.playingSource else { return }
+        playbackStateManager.switchToPlaylist()
+        failedTrackRegistry.pruneStale(keeping: Set(playlistManager.tracks.map(\.id)))
+        stopAfterClearingSource()
+    }
+
+    private func stopAfterClearingSource() {
+        tagSaveRestartID = nil
+        stopLoading()
+        resetOrder()
+        currentArtwork = nil
+        presentedArtworkRevision = nil
+        duration = 0
+        playbackProgressState.currentTime = 0
+        playbackProgressState.seekTarget = nil
+        effectsController.updateDockIcon(nil)
+        effectsController.disableRemoteCommands()
+        effectsController.clearNowPlayingInfo()
+        persistenceController.scheduleSave()
     }
 
     func moveTrackInPlaylist(from source: Int, to destination: Int) throws(AppError) {
