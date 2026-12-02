@@ -6,6 +6,24 @@ import Testing
 @MainActor
 @Suite("歌词原生窗口交互", .serialized)
 struct LyricsInteractionTests {
+    @Test("吸附窗口切换时短暂隐藏，持续播放的歌词仍向后滚动")
+    func scrollContinuesAfterBriefHide() async throws {
+        let fixture = try await LyricsInteractionFixture.make(keepPlaying: true)
+        defer { fixture.close() }
+        let scroll = try #require(fixture.scrollView)
+        let initialY = scroll.contentView.bounds.minY
+        fixture.core.currentTime = 80
+        try #require(await fixture.waitUntil { scroll.contentView.bounds.minY > initialY + 100 })
+
+        // Reparenting a docked window can hide and reveal it in the same main run loop turn.
+        fixture.state.isVisible = false
+        fixture.state.isVisible = true
+        let before = scroll.contentView.bounds.minY
+        fixture.core.currentTime = 180
+        #expect(await fixture.waitUntil { scroll.contentView.bounds.minY > before + 300 })
+        #expect(fixture.viewModel.isPlaying)
+    }
+
     @Test("原生按钮点击定位，滚动暂停跟随，返回不改变播放位置")
     func pointerAndScrollRouting() async throws {
         let fixture = try await LyricsInteractionFixture.make()
@@ -85,7 +103,7 @@ private final class LyricsInteractionFixture {
         self.window = window; self.host = host; self.state = state
     }
 
-    static func make() async throws -> LyricsInteractionFixture {
+    static func make(keepPlaying: Bool = false) async throws -> LyricsInteractionFixture {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appendingPathComponent("Lyrics.wav")
@@ -119,7 +137,7 @@ private final class LyricsInteractionFixture {
         try #require(await fixture.waitUntil { viewModel.isPlaylistLoaded })
         coordinator.playAlbum(Album(id: UUID(), name: "Lyrics", folderURL: nil, tracks: [track]))
         try #require(await fixture.waitUntil { viewModel.isPlaying })
-        coordinator.pause()
+        if !keepPlaying { coordinator.pause() }
         try #require(await fixture.waitUntil { fixture.lyricRow(at: 2) != nil })
         // Let the initial ScrollViewReader positioning settle before pointer events.
         try await Task.sleep(for: .milliseconds(300))

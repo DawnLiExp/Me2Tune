@@ -119,16 +119,13 @@ struct LyricsView: View {
             if LyricsTimeOffset(rawValue: timeOffsetRaw) == nil {
                 timeOffsetRaw = LyricsTimeOffset.zero.rawValue
             }
-            startUpdateTimer()
+            windowState.refreshDriver.bind(isVisible: windowState.isVisible, refresh: refreshPlaybackPosition)
         }
         .onChange(of: playerViewModel.isPlaying) { _, _ in
-            startUpdateTimer()
-        }
-        .onChange(of: windowState.isVisible) { _, _ in
-            startUpdateTimer()
+            windowState.refreshDriver.refreshIfRunning()
         }
         .onDisappear {
-            stopUpdateTimer()
+            windowState.refreshDriver.unbind()
         }
     }
     
@@ -521,16 +518,6 @@ struct LyricsView: View {
     
     // MARK: - Independent Update Timer
     
-    private func startUpdateTimer() {
-        windowState.refreshDriver.update(isVisible: windowState.isVisible) {
-            refreshPlaybackPosition()
-        }
-    }
-    
-    private func stopUpdateTimer() {
-        windowState.refreshDriver.stop()
-    }
-
     private func refreshPlaybackPosition() {
         playbackCanSeek = playerViewModel.canSeek
         updateCurrentLine(time: playerViewModel.getCurrentPlaybackTime())
@@ -548,7 +535,6 @@ struct LyricsView: View {
             lyricLines = []
             currentLineIndex = nil
             errorMessage = nil
-            startUpdateTimer()
             return
         }
         
@@ -576,11 +562,7 @@ struct LyricsView: View {
                 lyricLines = result.parseSyncedLyrics()
                 currentLineIndex = nil
                 isLoading = false
-                startUpdateTimer()
-                
-                if playerViewModel.isPlaying {
-                    updateCurrentLine(time: playerViewModel.getCurrentPlaybackTime())
-                }
+                windowState.refreshDriver.refreshIfRunning()
             }
         } catch is CancellationError {
             return
@@ -600,7 +582,6 @@ struct LyricsView: View {
                 lyricLines = []
                 currentLineIndex = nil
                 isLoading = false
-                startUpdateTimer()
                 
                 if let lyricsError = error as? LyricsError {
                     errorMessage = lyricsError.errorDescription

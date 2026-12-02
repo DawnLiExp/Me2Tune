@@ -128,7 +128,7 @@ struct WindowDockingCoordinatorTests {
         let (coordinator, player, lyrics) = try makePair()
         defer { coordinator.shutdown() }
         coordinator.snapLyricsIfClose()
-        coordinator.lyricsState.refreshDriver.update(isVisible: true) {}
+        coordinator.lyricsState.refreshDriver.bind(isVisible: true) {}
         player.orderOut(nil)
         #expect(!lyrics.isVisible)
         #expect(!coordinator.lyricsState.isVisible)
@@ -137,6 +137,7 @@ struct WindowDockingCoordinatorTests {
         player.orderFront(nil)
         #expect(lyrics.isVisible)
         #expect(coordinator.lyricsState.isVisible)
+        #expect(coordinator.lyricsState.refreshDriver.isRunning)
         #expect(lyrics.parent === player)
     }
 
@@ -166,11 +167,16 @@ struct WindowDockingCoordinatorTests {
         let mini = DockingTestWindow(frame: player.frame)
         defer { coordinator.shutdown() }
         coordinator.snapLyricsIfClose()
+        coordinator.lyricsState.refreshDriver.bind(isVisible: true) {}
         coordinator.prepareForPlayerChange()
         #expect(lyrics.parent == nil)
+        mini.orderOut(nil)
         coordinator.bindPlayer(mini, mode: .mini)
+        #expect(!coordinator.lyricsState.refreshDriver.isRunning)
+        mini.orderFront(nil)
         #expect(coordinator.edge == .below)
         #expect(lyrics.parent === mini)
+        #expect(coordinator.lyricsState.refreshDriver.isRunning)
         coordinator.prepareForPlayerChange()
         coordinator.bindPlayer(player, mode: .full)
         #expect(coordinator.edge == .right)
@@ -232,9 +238,7 @@ struct WindowDockingCoordinatorTests {
         #expect(coordinator.edge == nil)
         #expect(coordinator.lyricsState !== closedState)
         #expect(!closedState.isVisible)
-        closedState.refreshDriver.update(isVisible: closedState.isVisible) {
-            Issue.record("A closed view's late load must not restart refresh")
-        }
+        closedState.refreshDriver.refreshIfRunning()
         #expect(!closedState.refreshDriver.isRunning)
     }
 

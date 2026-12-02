@@ -7,10 +7,15 @@ final class LyricsRefreshDriver {
 
     var isRunning: Bool { timer != nil }
 
-    func update(isVisible: Bool, refresh: @escaping @MainActor () -> Void) {
-        stop()
-        guard isVisible else { return }
+    func bind(isVisible: Bool, refresh: @escaping @MainActor () -> Void) {
         self.refresh = refresh
+        setVisible(isVisible)
+    }
+
+    func setVisible(_ isVisible: Bool) {
+        timer?.invalidate()
+        timer = nil
+        guard isVisible, let refresh else { return }
         refresh()
         let timer = Timer(timeInterval: 0.3, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh?() }
@@ -20,9 +25,12 @@ final class LyricsRefreshDriver {
         RunLoop.main.add(timer, forMode: .default)
     }
 
-    func stop() {
-        timer?.invalidate()
-        timer = nil
+    func refreshIfRunning() {
+        if isRunning { refresh?() }
+    }
+
+    func unbind() {
+        setVisible(false)
         refresh = nil
     }
 }

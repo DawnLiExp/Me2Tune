@@ -6,7 +6,7 @@ import Observation
 final class LyricsWindowState {
     var isVisible = false {
         didSet {
-            if !isVisible { refreshDriver.stop() }
+            if isVisible != oldValue { refreshDriver.setVisible(isVisible) }
         }
     }
     var isDocked = false
@@ -127,6 +127,7 @@ final class WindowDockingCoordinator {
     }
 
     func unbindLyrics() {
+        lyricsState.refreshDriver.unbind()
         detach(revealHidden: false)
         removeObservations()
         lyricsWindow = nil

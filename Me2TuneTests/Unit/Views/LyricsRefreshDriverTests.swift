@@ -8,23 +8,21 @@ struct LyricsRefreshDriverTests {
     func visibilityAndLateLoad() {
         let state = LyricsWindowState()
         var ticks = 0
-        state.refreshDriver.update(isVisible: state.isVisible) { ticks += 1 }
+        state.refreshDriver.bind(isVisible: state.isVisible) { ticks += 1 }
         #expect(ticks == 0)
         #expect(!state.refreshDriver.isRunning)
         state.isVisible = true
-        state.refreshDriver.update(isVisible: state.isVisible) { ticks += 1 }
         #expect(ticks == 1)
         #expect(state.refreshDriver.isRunning)
         state.isVisible = false
         #expect(!state.refreshDriver.isRunning)
         // The load completion calls the same entry point as LyricsView.
-        state.refreshDriver.update(isVisible: state.isVisible) { ticks += 1 }
+        state.refreshDriver.refreshIfRunning()
         #expect(ticks == 1)
         #expect(!state.refreshDriver.isRunning)
         state.isVisible = true
-        state.refreshDriver.update(isVisible: state.isVisible) { ticks += 1 }
         #expect(ticks == 2)
-        state.refreshDriver.stop()
+        state.refreshDriver.unbind()
         #expect(!state.refreshDriver.isRunning)
     }
 
@@ -36,10 +34,10 @@ struct LyricsRefreshDriverTests {
         do {
             let marker = Marker()
             released = marker
-            driver.update(isVisible: true) { _ = marker }
+            driver.bind(isVisible: true) { _ = marker }
         }
         #expect(released != nil)
-        driver.stop()
+        driver.unbind()
         #expect(released == nil)
     }
 }
