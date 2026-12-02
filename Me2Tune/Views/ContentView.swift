@@ -11,6 +11,7 @@ import UniformTypeIdentifiers
 
 struct ContentView: View {
     let isMigrationFailed: Bool
+    let tagMetadataSynchronizer: TagMetadataSynchronizer
     var onTagEditorChanged: (TagEditorModel?) -> Void = { _ in }
     @State private var tagEditor: TagEditorModel?
     @State private var tagRecoveryError: String?
@@ -76,7 +77,7 @@ struct ContentView: View {
     
     private func presentTagEditor(track: AudioTrack, recovery: TagSaveReceipt? = nil) {
         guard tagEditor == nil else { return }
-        let editor = TagEditorModel(track: track, player: playerViewModel, recovery: recovery)
+        let editor = TagEditorModel(track: track, player: playerViewModel, synchronizer: tagMetadataSynchronizer, recovery: recovery)
         editor.onDismiss = { tagEditor = nil; onTagEditorChanged(nil) }
         tagEditor = editor
         onTagEditorChanged(editor)

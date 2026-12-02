@@ -36,6 +36,7 @@ private struct Me2TuneTestHost: App {
 struct Me2TuneApp: App {
     private let dataService: DataService
     private let statisticsManager: StatisticsManager
+    private let tagMetadataSynchronizer: TagMetadataSynchronizer
     @State private var isMigrationFailed: Bool
     @State private var collectionManager: CollectionManager
     @State private var playerViewModel: PlayerViewModel
@@ -54,7 +55,11 @@ struct Me2TuneApp: App {
         let manager = CollectionManager(libraryStore: libraryStore)
         _collectionManager = State(wrappedValue: manager)
 
-        let coordinator = PlaybackCoordinator(collectionManager: manager, libraryStore: libraryStore, statisticsManager: statisticsManager)
+        let artworkProvider = ArtworkCacheService.shared
+        let coordinator = PlaybackCoordinator(collectionManager: manager, libraryStore: libraryStore,
+                                              statisticsManager: statisticsManager, artworkProvider: artworkProvider)
+        tagMetadataSynchronizer = TagMetadataSynchronizer(store: libraryStore, collectionManager: manager,
+                                                          playback: coordinator, artworkProvider: artworkProvider)
         let viewModel = PlayerViewModel(coordinator: coordinator)
         _playerViewModel = State(wrappedValue: viewModel)
 
@@ -63,7 +68,8 @@ struct Me2TuneApp: App {
 
     var body: some Scene {
         Window("Me2Tune", id: "main") {
-            ContentView(isMigrationFailed: isMigrationFailed, onTagEditorChanged: { appDelegate.tagEditor = $0 })
+            ContentView(isMigrationFailed: isMigrationFailed, tagMetadataSynchronizer: tagMetadataSynchronizer,
+                        onTagEditorChanged: { appDelegate.tagEditor = $0 })
                 .frame(minWidth: 495)
                 .environment(playerViewModel)
                 .environment(\.playbackProgressState, playerViewModel.playbackProgressState)

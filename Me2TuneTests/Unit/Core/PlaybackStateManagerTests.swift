@@ -23,8 +23,7 @@ struct PlaybackStateManagerTests {
         let collectionManager = CollectionManager(dataService: dataService)
         let manager = PlaybackStateManager(
             playlistManager: playlistManager,
-            collectionManager: collectionManager,
-            dataService: dataService
+            collectionManager: collectionManager
         )
         return (manager, playlistManager, collectionManager, dataService)
     }
@@ -49,8 +48,7 @@ struct PlaybackStateManagerTests {
         let collectionManager = CollectionManager(dataService: dataService)
         let manager = PlaybackStateManager(
             playlistManager: playlistManager,
-            collectionManager: collectionManager,
-            dataService: dataService
+            collectionManager: collectionManager
         )
         
         return (manager, playlistManager, dataService, tracks)
@@ -200,8 +198,7 @@ struct PlaybackStateManagerTests {
         let (_, playlist, dataService, _) = try setupWithPlaylistTracks(count: 2)
         let collection = CollectionManager(dataService: dataService)
         defer { withExtendedLifetime((playlist, collection)) {} }
-        let manager = PlaybackStateManager(playlistManager: playlist, collectionManager: collection,
-                                           dataService: dataService, sessionStore: makeSessionStore())
+        let manager = PlaybackStateManager(playlistManager: playlist, collectionManager: collection, sessionStore: makeSessionStore())
         let original = try #require(playlist.track(at: 1))
         if albumSource {
             let album = Album(id: UUID(), name: "Shared tracks", folderURL: nil, tracks: playlist.tracks)
@@ -375,8 +372,7 @@ struct PlaybackStateManagerTests {
         let newPlaylistManager = PlaylistManager(dataService: dataService)
         let newManager = PlaybackStateManager(
             playlistManager: newPlaylistManager,
-            collectionManager: nil,
-            dataService: dataService
+            collectionManager: nil
         )
         newManager.switchToPlaylist()
         
@@ -535,8 +531,7 @@ struct PlaybackStateManagerTests {
         store.save(PlaybackSessionSnapshot(sourceKind: .playlist,
                                            currentTrackID: hasID ? UUID() : nil,
                                            albumID: nil, volume: 0.4))
-        let manager = PlaybackStateManager(playlistManager: playlist, collectionManager: collection,
-                                           dataService: dataService, sessionStore: store)
+        let manager = PlaybackStateManager(playlistManager: playlist, collectionManager: collection, sessionStore: store)
         let (album, _) = createTestAlbum(name: "Previous", trackCount: 1, dataService: dataService)
         manager.switchToAlbum(album, selecting: 0)
         let restored = await manager.restoreState()
@@ -562,7 +557,6 @@ struct PlaybackStateManagerTests {
         let reloadedManager = PlaybackStateManager(
             playlistManager: reloadedPlaylist,
             collectionManager: nil,
-            dataService: dataService,
             sessionStore: sessionStore
         )
         reloadedManager.switchToPlaylist()
@@ -585,7 +579,6 @@ struct PlaybackStateManagerTests {
         let manager = PlaybackStateManager(
             playlistManager: playlistManager,
             collectionManager: collectionManager,
-            dataService: dataService,
             sessionStore: sessionStore
         )
 
@@ -628,7 +621,6 @@ struct PlaybackStateManagerTests {
         let manager = PlaybackStateManager(
             playlistManager: playlistManager,
             collectionManager: nil,
-            dataService: dataService,
             sessionStore: sessionStore
         )
 
@@ -648,7 +640,6 @@ struct PlaybackStateManagerTests {
         let manager = PlaybackStateManager(
             playlistManager: playlistManager,
             collectionManager: collectionManager,
-            dataService: dataService,
             sessionStore: sessionStore
         )
 
@@ -676,7 +667,6 @@ struct PlaybackStateManagerTests {
         let manager = PlaybackStateManager(
             playlistManager: playlistManager,
             collectionManager: collectionManager,
-            dataService: dataService,
             sessionStore: sessionStore
         )
 

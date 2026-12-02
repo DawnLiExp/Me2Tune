@@ -353,15 +353,13 @@ struct CollectionManagerTests {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = PlaybackSessionStore(defaults: defaults)
-        let state = PlaybackStateManager(playlistManager: playlist, collectionManager: collection,
-                                         dataService: data, sessionStore: store)
+        let state = PlaybackStateManager(playlistManager: playlist, collectionManager: collection, sessionStore: store)
         state.switchToAlbum(album, selecting: 0)
         state.saveState(volume: 0.5)
         let reopened = try createSQLiteTestDataService(at: url)
         let freshPlaylist = PlaylistManager(dataService: reopened)
         let freshCollection = CollectionManager(dataService: reopened)
-        let restored = PlaybackStateManager(playlistManager: freshPlaylist, collectionManager: freshCollection,
-                                            dataService: reopened, sessionStore: store)
+        let restored = PlaybackStateManager(playlistManager: freshPlaylist, collectionManager: freshCollection, sessionStore: store)
         #expect(await restored.restoreState()?.track.id == track.id)
     }
 

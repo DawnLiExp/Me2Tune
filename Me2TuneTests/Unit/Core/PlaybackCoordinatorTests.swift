@@ -300,7 +300,8 @@ struct PlaybackCoordinatorTests {
         let core = MockAudioPlayerCore()
         let cover = HeldPlaybackArtwork(holdingNext: url)
         let effects = RecordingPlaybackEffects()
-        let coordinator = makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
+        let collection = CollectionManager(dataService: data)
+        let coordinator = makeTestPlaybackCoordinator(collectionManager: collection,
             dataService: data, playerCore: core, defaults: defaults, effects: effects, artworkProvider: cover)
         defer { cover.release() }
         coordinator.playAlbum(album)
@@ -313,7 +314,9 @@ struct PlaybackCoordinatorTests {
         let expectedID: UUID
         if editTags {
             expectedID = successor.id
-            try await coordinator.refreshTrackMetadata(id: successor.id, snapshot: tags.read(url: url))
+            let synchronizer = TagMetadataSynchronizer(store: LibraryStore(dataService: data), collectionManager: collection,
+                                                     playback: coordinator, artworkProvider: cover)
+            try await synchronizer.synchronize(id: successor.id, snapshot: tags.read(url: url))
             #expect(coordinator.playbackStateManager.currentTrack?.metadataRevision != successor.metadataRevision)
         } else {
             expectedID = other[1].id

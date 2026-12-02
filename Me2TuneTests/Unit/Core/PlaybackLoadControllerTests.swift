@@ -29,8 +29,7 @@ struct PlaybackLoadControllerTests {
         let collectionManager = CollectionManager(dataService: dataService)
         let stateManager = PlaybackStateManager(
             playlistManager: playlistManager,
-            collectionManager: collectionManager,
-            dataService: dataService
+            collectionManager: collectionManager
         )
 
         let album = Album(

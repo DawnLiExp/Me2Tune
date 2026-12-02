@@ -56,9 +56,6 @@ final class PlayerViewModel {
     func tagSaveStopsPlayback(for url: URL) -> Bool { coordinator.tagSaveStopsPlayback(for: url) }
     func beginTagSave(for url: URL) -> Bool { coordinator.beginTagSave(for: url) }
     func endTagSave() { coordinator.endTagSave() }
-    func refreshTrackMetadata(id: UUID, snapshot: TagSnapshot) async throws {
-        try await coordinator.refreshTrackMetadata(id: id, snapshot: snapshot)
-    }
 
     var isPlaying: Bool {
         coordinator.isPlaying

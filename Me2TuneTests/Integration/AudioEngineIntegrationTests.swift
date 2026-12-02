@@ -144,7 +144,8 @@ struct AudioEngineIntegrationTests {
         try data.save()
         let cache = ArtworkCacheService(cacheDirectory: url.deletingLastPathComponent().appendingPathComponent("artwork"))
         let core = AudioPlayerCore()
-        let coordinator = makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
+        let collection = CollectionManager(dataService: data)
+        let coordinator = makeTestPlaybackCoordinator(collectionManager: collection,
             dataService: data, statisticsManager: EngineTestStatistics(), playerCore: core,
             defaults: try #require(UserDefaults(suiteName: "TagSaveEngine.\(UUID())")), artworkProvider: cache)
         coordinator.playPlaylistTrack(at: 0)
@@ -163,7 +164,9 @@ struct AudioEngineIntegrationTests {
         let receipt = try await service.save(trackID: next.id, baseline: snapshot,
             patch: TagPatch(fields: ["TITLE": "Saved while queued"], artworkChanged: true, artwork: jpeg))
         let saved = try await service.read(url: url)
-        try await coordinator.refreshTrackMetadata(id: next.id, snapshot: saved)
+        let synchronizer = TagMetadataSynchronizer(store: LibraryStore(dataService: data), collectionManager: collection,
+                                                 playback: coordinator, artworkProvider: cache)
+        try await synchronizer.synchronize(id: next.id, snapshot: saved)
         try await service.finishSave(receipt: receipt)
         coordinator.endTagSave()
         #expect(core.isPlaying)

@@ -26,11 +26,16 @@ final class TagEditorModel: Identifiable {
     @ObservationIgnored var onDismiss: () -> Void = {}
     @ObservationIgnored weak var editingWindow: NSWindow?
     @ObservationIgnored private var terminationReply: ((Bool) -> Void)?
+    @ObservationIgnored private let synchronizer: TagMetadataSynchronizer
     @ObservationIgnored private let service: TrackTagService
 
-    init(track: AudioTrack, player: PlayerViewModel, recovery: TagSaveReceipt? = nil,
+    init(track: AudioTrack, player: PlayerViewModel, synchronizer: TagMetadataSynchronizer, recovery: TagSaveReceipt? = nil,
          service: TrackTagService = .shared) {
-        self.track = track; self.player = player; self.receipt = recovery; self.service = service
+        self.track = track
+        self.player = player
+        self.synchronizer = synchronizer
+        self.receipt = recovery
+        self.service = service
     }
 
     var isReading: Bool { readState == .reading }
@@ -148,7 +153,7 @@ final class TagEditorModel: Identifiable {
 
     private func synchronize(_ receipt: TagSaveReceipt) async throws {
         let current = try await service.read(url: receipt.url)
-        try await player.refreshTrackMetadata(id: receipt.trackID, snapshot: current)
+        try await synchronizer.synchronize(id: receipt.trackID, snapshot: current)
         try await service.finishSave(receipt: receipt)
         self.receipt = nil
     }

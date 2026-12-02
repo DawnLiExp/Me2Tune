@@ -44,7 +44,9 @@ struct TagEditorModelTests {
         let player = PlayerViewModel(coordinator: coordinator)
         while player.restorationPhase != .completed { await Task.yield() }
         let service = TrackTagService(recoveryURL: dir.appendingPathComponent("recovery.json"), beforeStage: stage ?? { _ in })
-        let model = TagEditorModel(track: record.toAudioTrack(), player: player, service: service)
+        let synchronizer = TagMetadataSynchronizer(store: LibraryStore(dataService: data), collectionManager: manager,
+                                                 playback: coordinator, artworkProvider: TestPlaybackArtwork())
+        let model = TagEditorModel(track: record.toAudioTrack(), player: player, synchronizer: synchronizer, service: service)
         if loadImmediately { await model.load() }
         return (model, data, record, dir)
     }

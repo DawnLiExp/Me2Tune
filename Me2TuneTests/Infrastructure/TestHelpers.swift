@@ -73,22 +73,6 @@ func createTestCollectionManager() throws -> CollectionManager {
     return CollectionManager(dataService: dataService)
 }
 
-/// 创建测试用的 PlaybackStateManager 实例
-@MainActor
-func createTestPlaybackStateManager(
-    playlistManager: PlaylistManager? = nil,
-    collectionManager: CollectionManager? = nil,
-    dataService: DataService? = nil
-) throws -> PlaybackStateManager {
-    let service = try dataService ?? createTestDataService()
-    let playlist = playlistManager ?? PlaylistManager(dataService: service)
-    return PlaybackStateManager(
-        playlistManager: playlist,
-        collectionManager: collectionManager,
-        dataService: service
-    )
-}
-
 @MainActor
 protocol TestDataServiceProxy: DataServiceProtocol {
     var base: DataService { get }
@@ -118,7 +102,8 @@ func makeTestPlaybackCoordinator(
     defaults: UserDefaults? = nil, playbackOrder: PlaybackOrderState? = nil,
     effects: (any PlaybackEffects)? = nil, artworkProvider: any PlaybackArtworkProviding = TestPlaybackArtwork()
 ) -> PlaybackCoordinator {
-    PlaybackCoordinator(collectionManager: collectionManager, libraryStore: LibraryStore(dataService: dataService), statisticsManager: statisticsManager,
+    PlaybackCoordinator(collectionManager: collectionManager, libraryStore: LibraryStore(dataService: dataService),
+                        statisticsManager: statisticsManager ?? StatisticsManager(dataService: dataService),
                         playerCore: playerCore, defaults: defaults ?? UserDefaults(suiteName: "PlaybackTest.\(UUID())")!,
                         playbackOrder: playbackOrder ?? PlaybackOrderState(), effects: effects ?? RecordingPlaybackEffects(),
                         artworkProvider: artworkProvider)

@@ -32,7 +32,7 @@ final class PlaybackStateManager {
 
     private let sessionStore: PlaybackSessionStore
     private weak var playlistManager: PlaylistManager?
-    private weak var collectionManager: CollectionManager?
+    private let collectionManager: CollectionManager?
     private var currentAlbumSnapshot: Album?
     private var metadataRevision = UUID()
     private var lastSavedSnapshot: PlaybackSessionSnapshot?
@@ -90,7 +90,6 @@ final class PlaybackStateManager {
     init(
         playlistManager: PlaylistManager,
         collectionManager: CollectionManager?,
-        dataService _: DataServiceProtocol = DataService.shared,
         sessionStore: PlaybackSessionStore = PlaybackSessionStore()
     ) {
         self.playlistManager = playlistManager

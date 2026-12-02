@@ -140,7 +140,6 @@ struct ColdStartFlashPreservationTests {
         let stateManager = PlaybackStateManager(
             playlistManager: playlistManager,
             collectionManager: collectionManager,
-            dataService: dataService,
             sessionStore: sessionStore
         )
 

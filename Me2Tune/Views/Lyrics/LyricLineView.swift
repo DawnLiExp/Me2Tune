@@ -256,9 +256,11 @@ private struct LyricSeekButtonStyle: ButtonStyle {
         lineSpacingRaw: LyricsLineSpacing.normal.rawValue,
         timeOffsetRaw: LyricsTimeOffset.zero.rawValue
     )
-    let libraryStore = LibraryStore(dataService: DataService.shared)
+    let data = DataService.shared
+    let libraryStore = LibraryStore(dataService: data)
     let collectionManager = CollectionManager(libraryStore: libraryStore)
-    let coordinator = PlaybackCoordinator(collectionManager: collectionManager, libraryStore: libraryStore)
+    let coordinator = PlaybackCoordinator(collectionManager: collectionManager, libraryStore: libraryStore,
+                                          statisticsManager: StatisticsManager(dataService: data))
     let playerViewModel = PlayerViewModel(coordinator: coordinator)
 
     VStack(spacing: 8) {

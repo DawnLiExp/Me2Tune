@@ -22,8 +22,6 @@ final class PlaybackCoordinator {
     private(set) var isSavingTags = false
     private(set) var isPlaybackBlockedForTagSave = false
     @ObservationIgnored private var tagSaveRestartID: UUID?
-    private let dataService: DataServiceProtocol
-    private let collectionManager: CollectionManager
 
     var hasPlaybackSession: Bool {
         isPlaying || loadController.hasLoadedTrack || loadController.hasPendingStart || loadController.submitted != nil
@@ -61,52 +59,17 @@ final class PlaybackCoordinator {
         isPlaybackBlockedForTagSave = false
     }
 
-    func refreshTrackMetadata(id: UUID, snapshot: TagSnapshot) async throws {
-        let old = playlistManager.tracks.first { $0.id == id }
-            ?? playbackStateManager.currentTracks.first { $0.id == id }
-            ?? collectionManager.albums.lazy.flatMap(\.tracks).first { $0.id == id }
-        for url in Set([snapshot.url, old?.url].compactMap { $0 }) {
-            await FileMetadataReader.shared.invalidate(url: url)
-            await artworkProvider.invalidate(url: url)
-            await LyricsCacheService.shared.invalidate(url: url)
-        }
-        let writer = dataService.makeLibraryWriter()
-        let record = try writer.trackForUpdate(id: id)
-        let existingURL = old?.url ?? record.flatMap { URL(string: $0.urlString) }
-        let referenceURL = existingURL.flatMap { $0.resolvingSymlinksInPath() == snapshot.url ? $0 : nil } ?? snapshot.url
-        let title = snapshot.text(.title).trimmingCharacters(in: .whitespacesAndNewlines)
-        let artist = snapshot.values(.artist).joined(separator: "; ")
-        let album = snapshot.values(.album).joined(separator: "; ")
-        let bookmark = try referenceURL.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
-                                                     includingResourceValuesForKeys: nil, relativeTo: nil)
-        let refreshed: AudioTrack?
-        if let record {
-            record.title = title.isEmpty ? referenceURL.deletingPathExtension().lastPathComponent : title
-            record.artist = artist.isEmpty ? nil : artist
-            record.albumTitle = album.isEmpty ? nil : album
-            record.urlString = referenceURL.absoluteString
-            record.bookmark = bookmark
-            try writer.save()
-            refreshed = record.toAudioTrack()
-        } else if let old {
-            refreshed = AudioTrack(id: id, url: referenceURL,
-                title: title.isEmpty ? referenceURL.deletingPathExtension().lastPathComponent : title,
-                artist: artist.isEmpty ? nil : artist, albumTitle: album.isEmpty ? nil : album,
-                duration: old.duration, format: old.format, bookmark: bookmark)
-        } else { refreshed = nil }
-        guard let refreshed else { return }
-        playlistManager.refreshTrackMetadata(refreshed)
-        collectionManager.refreshTrackMetadata(refreshed)
-        playbackStateManager.refreshTrackMetadata(refreshed)
-        if playbackStateManager.currentTrackID == id {
-            let request = loadController.generation
-            let artwork = await artworkProvider.artwork(for: snapshot.url)
-            guard loadController.generation == request, playbackStateManager.currentTrackID == id,
-                  playbackStateManager.currentTrack?.metadataRevision == refreshed.metadataRevision else { return }
-            publishArtwork(artwork, for: refreshed)
-            updateNowPlayingInfo()
-        }
+    func applyTrackMetadata(_ track: AudioTrack, artworkURL: URL) async {
+        playbackStateManager.refreshTrackMetadata(track)
+        guard playbackStateManager.currentTrackID == track.id else { return }
+        let request = loadController.generation
+        let artwork = await artworkProvider.artwork(for: artworkURL)
+        guard loadController.generation == request, playbackStateManager.currentTrackID == track.id,
+              playbackStateManager.currentTrack?.metadataRevision == track.metadataRevision else { return }
+        publishArtwork(artwork, for: track)
+        updateNowPlayingInfo()
     }
+
     private(set) var currentArtwork: NSImage?
     private(set) var duration: TimeInterval = 0
 
@@ -192,7 +155,7 @@ final class PlaybackCoordinator {
     init(
         collectionManager: CollectionManager,
         libraryStore: LibraryStore,
-        statisticsManager: (any StatisticsManagerProtocol)? = nil,
+        statisticsManager: any StatisticsManagerProtocol,
         playerCore: (any AudioPlayerCoreProtocol)? = nil,
         defaults: UserDefaults = .standard,
         playbackOrder: PlaybackOrderState = PlaybackOrderState(),
@@ -201,14 +164,10 @@ final class PlaybackCoordinator {
     ) {
         self.playbackOrder = playbackOrder
         self.defaults = defaults
-        let dataService = libraryStore.dataService
-        self.dataService = dataService
-        self.collectionManager = collectionManager
         self.playlistManager = PlaylistManager(libraryStore: libraryStore)
         self.playbackStateManager = PlaybackStateManager(
             playlistManager: self.playlistManager,
             collectionManager: collectionManager,
-            dataService: dataService,
             sessionStore: PlaybackSessionStore(defaults: defaults)
         )
 
@@ -217,7 +176,7 @@ final class PlaybackCoordinator {
         self.failedTrackRegistry = FailedTrackRegistry()
         self.effectsController = effects
         self.artworkProvider = artworkProvider
-        self.statisticsTracker = PlaybackStatisticsTracker(statisticsManager: statisticsManager ?? StatisticsManager(dataService: dataService))
+        self.statisticsTracker = PlaybackStatisticsTracker(statisticsManager: statisticsManager)
 
         let playbackStateManager = self.playbackStateManager
         let volumeProviderBox = VolumeProviderBox()
