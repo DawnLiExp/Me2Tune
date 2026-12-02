@@ -13,7 +13,7 @@ private let logger = Logger.viewModel
 
 // MARK: - Playlist Entry
 
-private struct PlaylistEntry {
+struct PlaylistEntry {
     var track: AudioTrack
     let urlString: String
 }
@@ -42,6 +42,7 @@ final class PlaylistManager {
     // MARK: - Private Properties
 
     private let dataService: DataServiceProtocol
+    private let libraryStore: LibraryStore
     private let metadataLoader: @Sendable ([URL]) async -> [AudioTrack]
 
     // MARK: - Computed Properties
@@ -67,6 +68,7 @@ final class PlaylistManager {
         }
     ) {
         self.dataService = dataService
+        self.libraryStore = LibraryStore(dataService: dataService)
         self.metadataLoader = metadataLoader
         loadPlaylistContent()
         logger.debug("✅ PlaylistManager initialized (SwiftData)")
@@ -189,7 +191,7 @@ final class PlaylistManager {
     func removeTrack(at index: Int) throws(AppError) {
         guard entries.indices.contains(index) else { return }
         let writer = dataService.makeLibraryWriter()
-        let affected = try records(for: entries[index...], using: writer)
+        let affected = try libraryStore.records(for: entries[index...], using: writer)
         removeFromPlaylist(affected[0], using: writer)
         for (offset, record) in affected.dropFirst().enumerated() {
             record.playlistOrder = index + offset
@@ -201,7 +203,7 @@ final class PlaylistManager {
     func clearAll() throws(AppError) {
         guard !entries.isEmpty else { return }
         let writer = dataService.makeLibraryWriter()
-        for record in try records(for: entries[...], using: writer) {
+        for record in try libraryStore.records(for: entries[...], using: writer) {
             removeFromPlaylist(record, using: writer)
         }
         try writer.save()
@@ -222,24 +224,8 @@ final class PlaylistManager {
         let moved = reordered.remove(at: source - start)
         reordered.insert(moved, at: destination - start)
 
-        let writer = dataService.makeLibraryWriter()
-        for (offset, record) in try records(for: reordered[...], using: writer).enumerated() {
-            record.playlistOrder = start + offset
-        }
-        try writer.save()
+        try libraryStore.reorderPlaylist(reordered, startingAt: start)
         entries.replaceSubrange(range, with: reordered)
-    }
-
-    private func records(for entries: ArraySlice<PlaylistEntry>, using writer: any DataServiceProtocol) throws(AppError) -> [SDTrack] {
-        let byURL = try writer.findTracks(byURLs: entries.map(\.urlString))
-        var result: [SDTrack] = []
-        for entry in entries {
-            guard let record = byURL[entry.urlString], record.stableId == entry.track.id else {
-                throw .persistenceFailed("update playlist")
-            }
-            result.append(record)
-        }
-        return result
     }
 
     // MARK: - Private Methods - Persistence
