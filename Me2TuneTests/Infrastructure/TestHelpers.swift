@@ -47,6 +47,18 @@ func createTestStatisticsManager() throws -> StatisticsManager {
     return StatisticsManager(dataService: dataService)
 }
 
+extension PlaylistManager {
+    convenience init(dataService: any DataServiceProtocol) {
+        self.init(libraryStore: LibraryStore(dataService: dataService))
+    }
+}
+
+extension CollectionManager {
+    convenience init(dataService: any DataServiceProtocol) {
+        self.init(libraryStore: LibraryStore(dataService: dataService))
+    }
+}
+
 /// 创建测试用的 PlaylistManager 实例
 @MainActor
 func createTestPlaylistManager() throws -> PlaylistManager {
@@ -106,7 +118,7 @@ func makeTestPlaybackCoordinator(
     defaults: UserDefaults? = nil, playbackOrder: PlaybackOrderState? = nil,
     effects: (any PlaybackEffects)? = nil, artworkProvider: any PlaybackArtworkProviding = TestPlaybackArtwork()
 ) -> PlaybackCoordinator {
-    PlaybackCoordinator(collectionManager: collectionManager, dataService: dataService, statisticsManager: statisticsManager,
+    PlaybackCoordinator(collectionManager: collectionManager, libraryStore: LibraryStore(dataService: dataService), statisticsManager: statisticsManager,
                         playerCore: playerCore, defaults: defaults ?? UserDefaults(suiteName: "PlaybackTest.\(UUID())")!,
                         playbackOrder: playbackOrder ?? PlaybackOrderState(), effects: effects ?? RecordingPlaybackEffects(),
                         artworkProvider: artworkProvider)

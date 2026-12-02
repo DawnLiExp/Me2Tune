@@ -50,10 +50,11 @@ struct Me2TuneApp: App {
         _isMigrationFailed = State(wrappedValue: data.isMigrationFailed)
 
         // ✅ 单一初始化路径：CollectionManager -> PlaybackCoordinator -> PlayerViewModel
-        let manager = CollectionManager(dataService: data)
+        let libraryStore = LibraryStore(dataService: data)
+        let manager = CollectionManager(libraryStore: libraryStore)
         _collectionManager = State(wrappedValue: manager)
 
-        let coordinator = PlaybackCoordinator(collectionManager: manager, dataService: data, statisticsManager: statisticsManager)
+        let coordinator = PlaybackCoordinator(collectionManager: manager, libraryStore: libraryStore, statisticsManager: statisticsManager)
         let viewModel = PlayerViewModel(coordinator: coordinator)
         _playerViewModel = State(wrappedValue: viewModel)
 

@@ -499,7 +499,7 @@ extension PlaylistManagerTests {
         let service = try createSQLiteTestDataService(at: storeURL)
         let initialIDs = try seedPlaylist(Array(urls.prefix(2)), in: service)
         let gate = PlaylistMetadataGate()
-        let manager = PlaylistManager(dataService: service) { await gate.load($0) }
+        let manager = PlaylistManager(libraryStore: LibraryStore(dataService: service)) { await gate.load($0) }
         let secondURL = overlapping ? urls[2] : urls[3]
         let first = Task { await manager.addTracks(urls: [urls[2], urls[0]]) }
         await gate.waitForBatch(0)
@@ -551,7 +551,7 @@ extension PlaylistManagerTests {
         let service = try createTestDataService()
         _ = try seedPlaylist([urls[0]], in: service)
         let gate = PlaylistMetadataGate()
-        let manager = PlaylistManager(dataService: service) { await gate.load($0) }
+        let manager = PlaylistManager(libraryStore: LibraryStore(dataService: service)) { await gate.load($0) }
         await confirmation("isLoading invalidates when loading starts") { changed in
             withObservationTracking { _ = manager.isLoading } onChange: { changed() }
             let pending = Task { await manager.addTracks(urls: [urls[0], urls[1], urls[2]]) }
@@ -587,7 +587,7 @@ extension PlaylistManagerTests {
         let service = try createTestDataService()
         _ = try seedPlaylist(Array(urls.prefix(2)), in: service)
         let gate = PlaylistMetadataGate()
-        let manager = PlaylistManager(dataService: service) { await gate.load($0) }
+        let manager = PlaylistManager(libraryStore: LibraryStore(dataService: service)) { await gate.load($0) }
         let pending = Task { await manager.addTracks(urls: urls) }
         await gate.waitForBatch(0)
         #expect(gate.requests == [[urls[2]]])
@@ -617,7 +617,7 @@ extension PlaylistManagerTests {
         try service.save()
         let failing = SecondFetchFailureService(base: service)
         let gate = PlaylistMetadataGate()
-        let manager = PlaylistManager(dataService: failing) { await gate.load($0) }
+        let manager = PlaylistManager(libraryStore: LibraryStore(dataService: failing)) { await gate.load($0) }
         let pending = Task { await manager.addTracks(urls: [urls[258]]) }
         await gate.waitForBatch(0)
         let failed = Task { await manager.addTracks(urls: Array(urls.prefix(258))) }

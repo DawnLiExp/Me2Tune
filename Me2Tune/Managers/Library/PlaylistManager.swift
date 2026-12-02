@@ -2,7 +2,7 @@
 //  PlaylistManager.swift
 //  Me2Tune
 //
-//  播放列表管理 - SwiftData 版本，增删改查 + 自动持久化
+//  播放列表状态、导入与排序
 //
 
 import Foundation
@@ -41,7 +41,6 @@ final class PlaylistManager {
 
     // MARK: - Private Properties
 
-    private let dataService: DataServiceProtocol
     private let libraryStore: LibraryStore
     private let metadataLoader: @Sendable ([URL]) async -> [AudioTrack]
 
@@ -62,16 +61,15 @@ final class PlaylistManager {
     // MARK: - Initialization
 
     init(
-        dataService: DataServiceProtocol = DataService.shared,
+        libraryStore: LibraryStore,
         metadataLoader: @escaping @Sendable ([URL]) async -> [AudioTrack] = { urls in
             await TrackImportReader.readBatch(urls)
         }
     ) {
-        self.dataService = dataService
-        self.libraryStore = LibraryStore(dataService: dataService)
+        self.libraryStore = libraryStore
         self.metadataLoader = metadataLoader
         loadPlaylistContent()
-        logger.debug("✅ PlaylistManager initialized (SwiftData)")
+        logger.debug("✅ PlaylistManager initialized")
     }
 
     // MARK: - Public Methods - Query
@@ -154,26 +152,10 @@ final class PlaylistManager {
         guard !newDTOTracks.isEmpty else {
             return AddTracksResult(newTracksCount: 0, firstNewTrackIndex: nil, existingTrackIndices: existingTrackIndices)
         }
-        let writer = dataService.makeLibraryWriter()
         let baseOrder = entries.count
-        var newEntries: [PlaylistEntry] = []
+        let newEntries: [PlaylistEntry]
         do {
-            var records = try writer.findTracks(byURLs: newDTOTracks.map { $0.url.absoluteString })
-            for dto in newDTOTracks {
-                let key = dto.url.absoluteString
-                let record: SDTrack
-                if let existing = records[key] {
-                    record = existing
-                } else {
-                    record = SDTrack(from: dto)
-                    writer.insert(record)
-                    records[key] = record
-                }
-                record.isInPlaylist = true
-                record.playlistOrder = baseOrder + newEntries.count
-                newEntries.append(PlaylistEntry(track: record.toAudioTrack(), urlString: record.urlString))
-            }
-            try writer.save()
+            newEntries = try libraryStore.appendPlaylistTracks(newDTOTracks, startingAt: baseOrder)
         } catch {
             logger.logError(error, context: "addTracks")
             return AddTracksResult(newTracksCount: 0, firstNewTrackIndex: nil,
@@ -190,30 +172,14 @@ final class PlaylistManager {
 
     func removeTrack(at index: Int) throws(AppError) {
         guard entries.indices.contains(index) else { return }
-        let writer = dataService.makeLibraryWriter()
-        let affected = try libraryStore.records(for: entries[index...], using: writer)
-        removeFromPlaylist(affected[0], using: writer)
-        for (offset, record) in affected.dropFirst().enumerated() {
-            record.playlistOrder = index + offset
-        }
-        try writer.save()
+        try libraryStore.removePlaylistTrack(at: index, in: entries)
         entries.remove(at: index)
     }
 
     func clearAll() throws(AppError) {
         guard !entries.isEmpty else { return }
-        let writer = dataService.makeLibraryWriter()
-        for record in try libraryStore.records(for: entries[...], using: writer) {
-            removeFromPlaylist(record, using: writer)
-        }
-        try writer.save()
+        try libraryStore.clearPlaylist(entries)
         entries.removeAll()
-    }
-
-    private func removeFromPlaylist(_ record: SDTrack, using writer: any DataServiceProtocol) {
-        record.isInPlaylist = false
-        record.playlistOrder = nil
-        if record.albumEntries.isEmpty { writer.delete(record) }
     }
 
     func moveTrack(from source: Int, to destination: Int) throws(AppError) {
@@ -232,9 +198,8 @@ final class PlaylistManager {
 
     private func loadPlaylistContent() {
         do {
-            let sdTracks = try dataService.fetchPlaylistTracks()
-            entries = sdTracks.map { PlaylistEntry(track: $0.toAudioTrack(), urlString: $0.urlString) }
-            logger.info("📋 Loaded \(sdTracks.count) playlist tracks")
+            entries = try libraryStore.playlistEntries()
+            logger.info("📋 Loaded \(self.entries.count) playlist tracks")
         } catch {
             logger.notice("No saved playlist content found")
         }

@@ -2,14 +2,12 @@
 //  CollectionManager.swift
 //  Me2Tune
 //
-//  专辑收藏管理 - SwiftData 版本 + 延迟加载优化 + 拖拽排序
+//  专辑收藏状态、文件夹导入与延迟加载
 //
 
-import AppKit
 import Foundation
 import Observation
 import OSLog
-import SwiftData
 
 private let logger = Logger.collection
 
@@ -31,7 +29,7 @@ final class CollectionManager {
 
     // MARK: - Private Properties
 
-    private let dataService: DataServiceProtocol
+    private let libraryStore: LibraryStore
     private var delayedLoadTask: Task<Void, Never>?
 
     // MARK: - Computed Properties
@@ -42,9 +40,9 @@ final class CollectionManager {
 
     // MARK: - Initialization
 
-    init(dataService: DataServiceProtocol = DataService.shared) {
-        self.dataService = dataService
-        logger.debug("✅ CollectionManager initialized (SwiftData)")
+    init(libraryStore: LibraryStore) {
+        self.libraryStore = libraryStore
+        logger.debug("✅ CollectionManager initialized")
     }
 
     // MARK: - Delayed Loading
@@ -108,7 +106,7 @@ final class CollectionManager {
             return cached
         }
 
-        return sdAlbum(for: id)?.toAlbum()
+        return libraryStore.album(id: id)
     }
 
     // MARK: - Album Management
@@ -132,54 +130,22 @@ final class CollectionManager {
     }
 
     private func createAlbum(name: String, folderURL: URL?, tracks: [AudioTrack]) throws(AppError) -> Album? {
-        let writer = dataService.makeLibraryWriter()
-        if let folderURL {
-            let key = folderURL.absoluteString
-            let descriptor = FetchDescriptor<SDAlbum>(predicate: #Predicate { $0.folderURLString == key })
-            // Another import may have committed this folder while metadata was loading.
-            if albums.contains(where: { $0.folderURL?.path == folderURL.path }) { return nil }
-            if try writer.fetchCount(descriptor) > 0 { return nil }
-        }
-
-        var byURL = try writer.findTracks(byURLs: tracks.map { $0.url.absoluteString })
-        var lastAlbum = FetchDescriptor<SDAlbum>(sortBy: [SortDescriptor(\.displayOrder, order: .reverse)])
-        lastAlbum.fetchLimit = 1
-        let nextOrder = (try writer.fetch(lastAlbum).first?.displayOrder ?? -1) + 1
-        let stored = SDAlbum(name: name, folderURLString: folderURL?.absoluteString, displayOrder: nextOrder)
-        writer.insert(stored)
-        for (index, track) in tracks.enumerated() {
-            let key = track.url.absoluteString
-            let record: SDTrack
-            if let existing = byURL[key] {
-                record = existing
-            } else {
-                record = SDTrack(from: track)
-                writer.insert(record)
-                byURL[key] = record
-            }
-            writer.insert(SDAlbumTrackEntry(trackOrder: index, album: stored, track: record))
-        }
-        try writer.save()
-        let album = stored.toAlbum()
+        // Another import may have committed this folder while metadata was loading.
+        if let folderURL, albums.contains(where: { $0.folderURL?.path == folderURL.path }) { return nil }
+        guard let album = try libraryStore.createAlbum(name: name, folderURL: folderURL, tracks: tracks) else { return nil }
         albums.append(album)
         logger.info("Added album: \(name) (\(tracks.count) tracks)")
         return album
     }
 
     func removeAlbum(id: UUID) throws(AppError) {
-        let writer = dataService.makeLibraryWriter()
-        if let stored = try storedAlbum(id, using: writer) {
-            try deleteAlbums([stored], using: writer)
-        }
+        try libraryStore.removeAlbum(id: id)
         albums.removeAll { $0.id == id }
     }
 
     func renameAlbum(id: UUID, newName: String) throws(AppError) {
         guard let index = albums.firstIndex(where: { $0.id == id }), albums[index].name != newName else { return }
-        let writer = dataService.makeLibraryWriter()
-        guard let stored = try storedAlbum(id, using: writer) else { throw .persistenceFailed("rename album") }
-        stored.name = newName
-        try writer.save()
+        try libraryStore.renameAlbum(id: id, newName: newName)
         albums[index].name = newName
     }
 
@@ -189,55 +155,20 @@ final class CollectionManager {
         let moved = reordered.remove(at: source)
         reordered.insert(moved, at: destination)
 
-        let writer = dataService.makeLibraryWriter()
-        let storedByID = Dictionary(uniqueKeysWithValues: try writer.fetchAlbums().map { ($0.stableId, $0) })
-        for (index, album) in reordered.enumerated() {
-            guard let stored = storedByID[album.id] else { throw .persistenceFailed("reorder albums") }
-            if stored.displayOrder != index { stored.displayOrder = index }
-        }
-        try writer.save()
+        try libraryStore.reorderAlbums(reordered.map(\.id))
         albums = reordered
     }
 
     func clearAllAlbums() throws(AppError) {
-        let writer = dataService.makeLibraryWriter()
-        try deleteAlbums(writer.fetchAlbums(), using: writer)
+        try libraryStore.clearAlbums()
         albums.removeAll()
-    }
-
-    private func storedAlbum(_ id: UUID, using writer: any DataServiceProtocol) throws(AppError) -> SDAlbum? {
-        var descriptor = FetchDescriptor<SDAlbum>(predicate: #Predicate { $0.stableId == id })
-        descriptor.fetchLimit = 1
-        return try writer.fetch(descriptor).first
-    }
-
-    private func deleteAlbums(_ stored: [SDAlbum], using writer: any DataServiceProtocol) throws(AppError) {
-        let removedIDs = Set(stored.map(\.stableId))
-        var candidates: [UUID: SDTrack] = [:]
-        for album in stored {
-            for entry in album.trackEntries {
-                if let track = entry.track, !track.isInPlaylist { candidates[track.stableId] = track }
-            }
-        }
-        for track in candidates.values where track.albumEntries.allSatisfy({ entry in
-            entry.album.map { removedIDs.contains($0.stableId) } ?? true
-        }) {
-            writer.delete(track)
-        }
-        for album in stored { writer.delete(album) }
-        try writer.save()
     }
 
     // MARK: - Private Methods
 
-    private func sdAlbum(for id: UUID) -> SDAlbum? {
-        dataService.findAlbum(byStableId: id)
-    }
-
     private func loadCollections() async {
         do {
-            let sdAlbums = try dataService.fetchAlbums()
-            self.albums = sdAlbums.map { $0.toAlbum() }
+            albums = try libraryStore.albums()
             logger.info("Loaded \(self.albums.count) albums")
         } catch {
             logger.notice("No existing collections to load")

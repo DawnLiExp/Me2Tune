@@ -191,7 +191,7 @@ final class PlaybackCoordinator {
 
     init(
         collectionManager: CollectionManager,
-        dataService: DataServiceProtocol = DataService.shared,
+        libraryStore: LibraryStore,
         statisticsManager: (any StatisticsManagerProtocol)? = nil,
         playerCore: (any AudioPlayerCoreProtocol)? = nil,
         defaults: UserDefaults = .standard,
@@ -201,9 +201,10 @@ final class PlaybackCoordinator {
     ) {
         self.playbackOrder = playbackOrder
         self.defaults = defaults
+        let dataService = libraryStore.dataService
         self.dataService = dataService
         self.collectionManager = collectionManager
-        self.playlistManager = PlaylistManager(dataService: dataService)
+        self.playlistManager = PlaylistManager(libraryStore: libraryStore)
         self.playbackStateManager = PlaybackStateManager(
             playlistManager: self.playlistManager,
             collectionManager: collectionManager,

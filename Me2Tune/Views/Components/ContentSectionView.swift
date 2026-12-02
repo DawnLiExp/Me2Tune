@@ -334,8 +334,9 @@ struct TabSwitcherView: View {
 }
 
 #Preview {
-    let collectionManager = CollectionManager()
-    let coordinator = PlaybackCoordinator(collectionManager: collectionManager)
+    let libraryStore = LibraryStore(dataService: DataService.shared)
+    let collectionManager = CollectionManager(libraryStore: libraryStore)
+    let coordinator = PlaybackCoordinator(collectionManager: collectionManager, libraryStore: libraryStore)
     let playerViewModel = PlayerViewModel(coordinator: coordinator)
 
     ContentSectionView(
