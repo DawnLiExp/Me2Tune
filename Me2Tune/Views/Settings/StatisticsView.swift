@@ -152,6 +152,9 @@ struct StatisticsView: View {
 }
 
 #Preview {
-    StatisticsView(viewModel: StatisticsViewModel())
-        .frame(width: 500, height: 525)
+    StatisticsView(viewModel: StatisticsViewModel(
+        readOverview: DataService.shared.fetchLibraryOverview,
+        statisticsManager: StatisticsManager()
+    ))
+    .frame(width: 500, height: 525)
 }

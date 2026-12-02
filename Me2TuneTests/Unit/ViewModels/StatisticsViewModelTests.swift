@@ -23,7 +23,9 @@ struct StatisticsViewModelTests {
 
         dataService.insert(SDTrack.makeSample(title: "Track 1", artist: "Artist A", albumTitle: "Album A", urlString: "file:///tmp/stat-track-1.mp3"))
         dataService.insert(SDTrack.makeSample(title: "Track 2", artist: "Artist B", albumTitle: "Album A", urlString: "file:///tmp/stat-track-2.mp3"))
-        dataService.insert(SDTrack.makeSample(title: "Track 3", artist: "Artist A", albumTitle: "Album B", urlString: "file:///tmp/stat-track-3.mp3"))
+        let albumOnly = SDTrack.makeSample(title: "Track 3", artist: "Artist A", albumTitle: "Album B", urlString: "file:///tmp/stat-track-3.mp3")
+        dataService.insert(albumOnly)
+        dataService.insert(SDAlbumTrackEntry(trackOrder: 0, album: albumB, track: albumOnly))
         try dataService.save()
 
         let statisticsManager = MockStatisticsManager(periodData: [
@@ -32,7 +34,7 @@ struct StatisticsViewModelTests {
             .monthly: [DailyStatItem(id: "m", date: Date(), playCount: 9)]
         ])
         let viewModel = StatisticsViewModel(
-            dataService: dataService,
+            readOverview: dataService.fetchLibraryOverview,
             statisticsManager: statisticsManager
         )
         viewModel.selectedPeriod = .weekly
@@ -54,7 +56,7 @@ struct StatisticsViewModelTests {
 
         let statisticsManager = MockStatisticsManager()
         let viewModel = StatisticsViewModel(
-            dataService: dataService,
+            readOverview: dataService.fetchLibraryOverview,
             statisticsManager: statisticsManager
         )
 
@@ -79,7 +81,7 @@ struct StatisticsViewModelTests {
             .daily: [DailyStatItem(id: "d", date: Date(), playCount: 7)]
         ])
         let viewModel = StatisticsViewModel(
-            dataService: dataService,
+            readOverview: dataService.fetchLibraryOverview,
             statisticsManager: statisticsManager
         )
 
@@ -106,7 +108,7 @@ struct StatisticsViewModelTests {
             ]
         )
         let viewModel = StatisticsViewModel(
-            dataService: dataService,
+            readOverview: dataService.fetchLibraryOverview,
             statisticsManager: statisticsManager
         )
 
@@ -131,7 +133,7 @@ struct StatisticsViewModelTests {
             .daily: [DailyStatItem(id: "d", date: Date(), playCount: 7)]
         ])
         let viewModel = StatisticsViewModel(
-            dataService: dataService,
+            readOverview: dataService.fetchLibraryOverview,
             statisticsManager: statisticsManager
         )
 
@@ -159,7 +161,7 @@ struct StatisticsViewModelTests {
             ]
         )
         let viewModel = StatisticsViewModel(
-            dataService: dataService,
+            readOverview: dataService.fetchLibraryOverview,
             statisticsManager: statisticsManager
         )
 

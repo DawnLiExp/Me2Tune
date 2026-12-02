@@ -7,6 +7,12 @@
 
 import Foundation
 
+struct LibraryOverview: Sendable {
+    let totalTracks: Int
+    let totalAlbums: Int
+    let uniqueArtists: Int
+}
+
 @MainActor
 protocol StatisticsManagerProtocol: Sendable {
     /// 当前统计快照版本，用于判断设置页缓存是否过期

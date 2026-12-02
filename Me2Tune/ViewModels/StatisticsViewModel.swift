@@ -7,20 +7,10 @@
 
 import Foundation
 import Observation
-import OSLog
-import SwiftData
-
-private let logger = Logger.application
 
 @MainActor
 @Observable
 final class StatisticsViewModel {
-    private struct OverviewSnapshot {
-        let totalTracks: Int
-        let totalAlbums: Int
-        let uniqueArtists: Int
-    }
-
     // MARK: - Properties
     
     private(set) var stats: [DailyStatItem] = []
@@ -37,13 +27,9 @@ final class StatisticsViewModel {
         }
     }
     
-    private let dataService: DataServiceProtocol
-    private let statisticsManager: StatisticsManagerProtocol
-    
-    private var modelContext: ModelContext {
-        dataService.modelContext
-    }
-    
+    private let readOverview: @MainActor () -> LibraryOverview
+    private let statisticsManager: any StatisticsManagerProtocol
+
     // MARK: - Cache
     
     private var statsCache: [StatPeriod: [DailyStatItem]] = [:]
@@ -56,11 +42,11 @@ final class StatisticsViewModel {
     // MARK: - Initialization
     
     init(
-        dataService: DataServiceProtocol = DataService.shared,
-        statisticsManager: (any StatisticsManagerProtocol)? = nil
+        readOverview: @escaping @MainActor () -> LibraryOverview,
+        statisticsManager: any StatisticsManagerProtocol
     ) {
-        self.dataService = dataService
-        self.statisticsManager = statisticsManager ?? StatisticsManager(dataService: dataService)
+        self.readOverview = readOverview
+        self.statisticsManager = statisticsManager
     }
     
     // MARK: - Actions
@@ -68,8 +54,7 @@ final class StatisticsViewModel {
     func loadOverviewIfNeeded() async {
         guard !overviewLoaded else { return }
 
-        let snapshot = await fetchOverviewSnapshot()
-        applyOverviewSnapshot(snapshot)
+        applyOverviewSnapshot(readOverview())
     }
 
     func refreshPresentationSnapshot() async {
@@ -116,7 +101,7 @@ final class StatisticsViewModel {
         isLoading = true
         defer { isLoading = false }
 
-        async let overviewSnapshot = fetchOverviewSnapshot()
+        async let overviewSnapshot = readOverview()
         async let statsSnapshot = fetchAllPeriodsSnapshot()
 
         let (overview, periodSnapshots) = await (overviewSnapshot, statsSnapshot)
@@ -169,50 +154,10 @@ final class StatisticsViewModel {
         return loadedStatisticsRevision != statisticsManager.statisticsRevision
     }
 
-    private func fetchOverviewSnapshot() async -> OverviewSnapshot {
-        async let trackCount = fetchTotalTracks()
-        async let albumCount = fetchTotalAlbums()
-        async let artistCount = fetchUniqueArtists()
-
-        let (totalTracks, totalAlbums, uniqueArtists) = await (trackCount, albumCount, artistCount)
-        return OverviewSnapshot(
-            totalTracks: totalTracks,
-            totalAlbums: totalAlbums,
-            uniqueArtists: uniqueArtists
-        )
-    }
-
-    private func applyOverviewSnapshot(_ snapshot: OverviewSnapshot) {
+    private func applyOverviewSnapshot(_ snapshot: LibraryOverview) {
         totalTracks = snapshot.totalTracks
         totalAlbums = snapshot.totalAlbums
         uniqueArtists = snapshot.uniqueArtists
         overviewLoaded = true
-    }
-    
-    private func fetchTotalTracks() async -> Int {
-        let descriptor = FetchDescriptor<SDTrack>()
-        return (try? modelContext.fetchCount(descriptor)) ?? 0
-    }
-    
-    private func fetchTotalAlbums() async -> Int {
-        let descriptor = FetchDescriptor<SDAlbum>()
-        return (try? modelContext.fetchCount(descriptor)) ?? 0
-    }
-    
-    private func fetchUniqueArtists() async -> Int {
-        // Performance: fetch only 'artist' property
-        var descriptor = FetchDescriptor<SDTrack>(
-            predicate: #Predicate<SDTrack> { $0.artist != nil }
-        )
-        descriptor.propertiesToFetch = [\.artist]
-        
-        do {
-            let tracks = try modelContext.fetch(descriptor)
-            let artists = Set(tracks.compactMap(\.artist))
-            return artists.count
-        } catch {
-            logger.error("❌ Failed to fetch unique artists: \(error)")
-            return 0
-        }
     }
 }

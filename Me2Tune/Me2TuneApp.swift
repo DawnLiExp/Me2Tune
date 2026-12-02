@@ -98,7 +98,10 @@ struct Me2TuneApp: App {
         }
 
         Settings {
-            SettingsView(dataService: dataService, statisticsManager: statisticsManager)
+            SettingsView(statisticsViewModel: StatisticsViewModel(
+                readOverview: dataService.fetchLibraryOverview,
+                statisticsManager: statisticsManager
+            ))
         }
     }
 

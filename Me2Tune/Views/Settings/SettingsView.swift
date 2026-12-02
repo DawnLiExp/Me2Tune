@@ -86,8 +86,8 @@ struct SettingsView: View {
     @AppStorage("glowBreathingRate") private var glowBreathingRate = GlowBreathingRate.medium.rawValue
     @AppStorage("glowBreathingIntensity") private var glowBreathingIntensity = GlowBreathingIntensity.medium.rawValue
     
-    init(dataService: any DataServiceProtocol = DataService.shared, statisticsManager: (any StatisticsManagerProtocol)? = nil) {
-        _statisticsViewModel = State(initialValue: StatisticsViewModel(dataService: dataService, statisticsManager: statisticsManager))
+    init(statisticsViewModel: StatisticsViewModel) {
+        _statisticsViewModel = State(initialValue: statisticsViewModel)
     }
 
     var body: some View {
@@ -703,5 +703,8 @@ private struct HelpPopoverButton: View {
 }
 
 #Preview {
-    SettingsView()
+    SettingsView(statisticsViewModel: StatisticsViewModel(
+        readOverview: DataService.shared.fetchLibraryOverview,
+        statisticsManager: StatisticsManager()
+    ))
 }
