@@ -18,6 +18,7 @@ protocol AudioPlayerCoreDelegate: AnyObject {
     func playerCoreDidUpdatePlaybackState(_ isPlaying: Bool)
     func playerCoreDidUpdateTime(currentTime: TimeInterval, duration: TimeInterval)
     func playerCoreDidEncounterError(_ error: Error)
+    func playerCoreDidChangeSeekTarget(to time: TimeInterval?)
     func playerCoreDidConfirmSeek(to time: TimeInterval)
     func playerCoreDecodingFailed(for track: AudioTrack, isCurrent: Bool)
     func playerCoreDidReachEnd()
@@ -39,8 +40,15 @@ final class AudioPlayerCore: NSObject {
     private var decoderQueue = PlaybackDecoderQueue()
     private let events = AudioPlayerEvents()
     private var eventTask: Task<Void, Never>?
-    private var pendingSeek: TimeInterval?
-    private var seekingDecoderID: ObjectIdentifier?
+    private struct ActiveSeek {
+        let decoderID: ObjectIdentifier
+        let target: TimeInterval
+        var nextTarget: TimeInterval?
+    }
+
+    private var activeSeek: ActiveSeek? {
+        didSet { delegate?.playerCoreDidChangeSeekTarget(to: activeSeek?.nextTarget ?? activeSeek?.target) }
+    }
     
     var canSeek: Bool {
         guard let player, player.supportsSeeking,
@@ -87,8 +95,7 @@ final class AudioPlayerCore: NSObject {
         guard let player else { return false }
         player.pause()
         decoderQueue.reset()
-        pendingSeek = nil
-        seekingDecoderID = nil
+        activeSeek = nil
         isPlaying = false
         currentTrack = track
         currentTime = 0
@@ -193,27 +200,31 @@ final class AudioPlayerCore: NSObject {
         guard time.isFinite, time >= 0, let player, player.supportsSeeking,
               let current = player.currentDecoder,
               ObjectIdentifier(current) == decoderQueue.currentID else { return }
-        pendingSeek = time
-        if seekingDecoderID == nil { submitPendingSeek() }
+        if activeSeek != nil {
+            activeSeek?.nextTarget = time
+        } else {
+            submitSeek(to: time)
+        }
     }
 
-    private func submitPendingSeek() {
-        guard let target = pendingSeek, let player else { return }
-        pendingSeek = nil
-        guard player.supportsSeeking, let current = player.currentDecoder,
+    @discardableResult
+    private func submitSeek(to target: TimeInterval) -> Bool {
+        guard let player, player.supportsSeeking, let current = player.currentDecoder,
               ObjectIdentifier(current) == decoderQueue.currentID,
-              let snapshot = player.positionAndTime else { return }
+              let snapshot = player.positionAndTime else { return false }
         let position = snapshot.position
         let time = snapshot.time
-        guard position.frameLength > 0, time.totalTime > 0 else { return }
+        guard position.frameLength > 0, time.totalTime > 0 else { return false }
         let sampleRate = Double(position.frameLength) / time.totalTime
         let targetFrame = min(target * sampleRate, Double(position.frameLength - 1))
         // Seeking to the existing frame succeeds without generating a callback.
         if targetFrame >= 0, targetFrame < Double(Int64.max), Int64(targetFrame) == position.framePosition {
             confirmSeek(time.currentTime)
-        } else if player.seek(time: target) {
-            seekingDecoderID = ObjectIdentifier(current)
+            return true
         }
+        guard player.seek(time: target) else { return false }
+        activeSeek = ActiveSeek(decoderID: ObjectIdentifier(current), target: target)
+        return true
     }
 
     private func confirmSeek(_ time: TimeInterval) {
@@ -252,7 +263,7 @@ final class AudioPlayerCore: NSObject {
     // MARK: - Real-time Progress
     
     func getCurrentPlaybackTime() -> TimeInterval {
-        guard seekingDecoderID == nil else { return currentTime }
+        guard activeSeek == nil else { return currentTime }
         if let decoder = player?.currentDecoder, ObjectIdentifier(decoder) == decoderQueue.currentID,
            let time = player?.currentTime, time.isFinite, time >= 0 { currentTime = time }
         return currentTime
@@ -263,8 +274,7 @@ final class AudioPlayerCore: NSObject {
         isPlaying = false
         delegate?.playerCoreDidUpdatePlaybackState(false)
         decoderQueue.reset()
-        pendingSeek = nil
-        seekingDecoderID = nil
+        activeSeek = nil
         currentTime = 0
         delegate?.playerCoreDidUpdateTime(currentTime: 0, duration: duration)
         logger.debug("🧹 Prepared for track switch (progress reset)")
@@ -299,8 +309,7 @@ extension AudioPlayerCore {
             let changed = decoderQueue.currentID != reference.id
             guard let track = decoderQueue.activate(reference.id) else { return }
             if changed {
-                pendingSeek = nil
-                seekingDecoderID = nil
+                activeSeek = nil
             }
             currentTrack = track
             duration = track.duration
@@ -318,8 +327,7 @@ extension AudioPlayerCore {
         case .aborted(let reference, let error):
             guard let failure = decoderQueue.remove(reference.id) else { return }
             if failure.isCurrent {
-                pendingSeek = nil
-                seekingDecoderID = nil
+                activeSeek = nil
                 decoderQueue.reset()
                 player?.stop()
                 isPlaying = false
@@ -328,16 +336,15 @@ extension AudioPlayerCore {
             delegate?.playerCoreDidEncounterError(error)
             delegate?.playerCoreDecodingFailed(for: failure.track, isCurrent: failure.isCurrent)
         case .sought(let reference, let time):
-            guard seekingDecoderID == reference.id, decoderQueue.currentID == reference.id else { return }
-            seekingDecoderID = nil
-            if pendingSeek != nil { submitPendingSeek() }
-            else { confirmSeek(time) }
+            guard let seek = activeSeek, seek.decoderID == reference.id, decoderQueue.currentID == reference.id else { return }
+            activeSeek = nil
+            if let next = seek.nextTarget, submitSeek(to: next) { return }
+            confirmSeek(time)
         case .end:
             // Ignore unscoped end events from a previous load or while a successor is pending.
             guard player?.currentDecoder == nil, player?.queueIsEmpty == true,
                   decoderQueue.takeEnd() else { return }
-            pendingSeek = nil
-            seekingDecoderID = nil
+            activeSeek = nil
             pause()
             delegate?.playerCoreDidReachEnd()
         case .error(let error):

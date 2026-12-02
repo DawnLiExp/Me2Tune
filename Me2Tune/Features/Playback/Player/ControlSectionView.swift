@@ -370,7 +370,7 @@ struct ControlSectionView: View {
     }
     
     private var progress: CGFloat {
-        let time = isSeekingManually ? manualSeekValue : playbackProgressState.currentTime
+        let time = isSeekingManually ? manualSeekValue : playbackProgressState.progressBarTime
         let total = max(duration, 0.1)
         return CGFloat(min(max(time / total, 0), 1))
     }

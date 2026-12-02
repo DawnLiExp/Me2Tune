@@ -235,6 +235,34 @@ struct AudioEngineIntegrationTests {
         #expect(!coordinator.canSeek)
     }
 
+    @Test("进度条松手后保持最后点击的位置直到引擎确认", arguments: [false, true])
+    func progressBarHandoff(paused: Bool) async throws {
+        let track = try makeSilentTrack(seconds: 6)
+        defer { try? FileManager.default.removeItem(at: track.url) }
+        let data = try createTestDataService()
+        let core = AudioPlayerCore()
+        let coordinator = makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
+            dataService: data, statisticsManager: EngineTestStatistics(), playerCore: core)
+        let progress = coordinator.playbackProgressState
+        defer { core.prepareForTrackSwitch() }
+        coordinator.playAlbum(Album(id: UUID(), name: "Seek", folderURL: nil, tracks: [track]))
+        try #require(await waitUntil { coordinator.canSeek && core.getCurrentPlaybackTime() > 0.05 })
+        if paused { coordinator.pause() }
+
+        let revision = progress.seekRevision
+        let confirmedTime = progress.currentTime
+        coordinator.seek(to: 4)
+        #expect(progress.progressBarTime == 4)
+        coordinator.seek(to: 2)
+        #expect(progress.progressBarTime == 2)
+        #expect(progress.currentTime == confirmedTime)
+        #expect(progress.seekRevision == revision)
+        try #require(await waitUntil { progress.seekRevision == revision + 1 })
+        #expect(abs(progress.currentTime - 2) < 0.1)
+        #expect(progress.progressBarTime == progress.currentTime)
+        #expect(core.isPlaying == !paused)
+    }
+
     @Test("暂停跳转、连续跳转及原地跳转均确认实际位置")
     func pausedAndRapidSeeking() async throws {
         let track = try makeSilentTrack(seconds: 4)
@@ -569,6 +597,7 @@ private final class AudioCoreSpy: AudioPlayerCoreDelegate {
     var onDecoded: ((AudioTrack) -> Void)?
     func playerCoreDidUpdatePlaybackState(_ isPlaying: Bool) {}
     func playerCoreDidUpdateTime(currentTime: TimeInterval, duration: TimeInterval) {}
+    func playerCoreDidChangeSeekTarget(to time: TimeInterval?) {}
     func playerCoreDidEncounterError(_ error: Error) { errors.append(error) }
     func playerCoreDidConfirmSeek(to time: TimeInterval) { seekTimes.append(time) }
     func playerCoreDecodingFailed(for track: AudioTrack, isCurrent: Bool) { failures.append((track.id, isCurrent)) }

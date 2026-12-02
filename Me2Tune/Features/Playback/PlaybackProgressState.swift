@@ -12,6 +12,8 @@ import Observation
 @Observable
 final class PlaybackProgressState {
     var currentTime: TimeInterval = 0
+    var seekTarget: TimeInterval?
+    var progressBarTime: TimeInterval { seekTarget ?? currentTime }
     private(set) var seekRevision: UInt64 = 0
 
     func confirmSeek(at time: TimeInterval) {

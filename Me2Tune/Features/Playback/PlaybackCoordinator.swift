@@ -612,6 +612,10 @@ extension PlaybackCoordinator: AudioPlayerCoreDelegate {
         loadController.enqueueNextTrack(after: track)
     }
 
+    func playerCoreDidChangeSeekTarget(to time: TimeInterval?) {
+        playbackProgressState.seekTarget = time
+    }
+
     func playerCoreDidConfirmSeek(to time: TimeInterval) {
         guard !isPlaybackBlockedForTagSave, time.isFinite, time >= 0 else { return }
         playbackProgressState.confirmSeek(at: time)
