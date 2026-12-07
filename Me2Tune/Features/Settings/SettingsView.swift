@@ -74,6 +74,7 @@ struct SettingsView: View {
     @State private var showThemeChangeAlert = false
     @State private var pendingLanguage: LanguageManager.AppLanguage?
     @State private var pendingTheme: ThemeManager.ThemeMode?
+    @Namespace private var tabAnimation
     @State private var selectedTab: SettingsTab = .features
     
     @State private var statisticsViewModel: StatisticsViewModel
@@ -172,6 +173,8 @@ struct SettingsView: View {
                 tabButton(tab)
             }
         }
+        .modifier(SettingsTabAnimation(selection: selectedTab))
+        .geometryGroup()
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
         .background(Color(NSColor.windowBackgroundColor))
@@ -189,25 +192,19 @@ struct SettingsView: View {
     }
     
     private func tabButton(_ tab: SettingsTab) -> some View {
-        Button(action: {
-            selectedTab = tab
-        }) {
+        Button {
+            SettingsTabButtonStyle.select(tab, in: $selectedTab)
+        } label: {
             HStack(spacing: 6) {
                 Image(systemName: tab.iconName)
-                    .font(.system(size: 13))
                 Text(tab.titleKey)
-                    .font(.system(size: 13))
             }
-            .foregroundColor(selectedTab == tab ? .accentColor : Color(NSColor.secondaryLabelColor))
+            .font(.system(size: 13))
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(selectedTab == tab ? Color.accentColor.opacity(0.1) : Color.clear)
-            )
             .contentShape(Rectangle())
         }
-        .buttonStyle(PlainButtonStyle())
+        .buttonStyle(SettingsTabButtonStyle(kind: .navigation, isSelected: selectedTab == tab, namespace: tabAnimation))
     }
     
     // MARK: - Tab Content

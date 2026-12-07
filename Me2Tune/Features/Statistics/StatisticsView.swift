@@ -74,45 +74,27 @@ struct StatisticsView: View {
                 periodButton(for: period)
             }
         }
+        .modifier(SettingsTabAnimation(selection: viewModel.selectedPeriod))
         .padding(4)
         .frame(width: 255, height: 35)
         .background(periodPickerBackground)
     }
 
     private func periodButton(for period: StatPeriod) -> some View {
-        let isSelected = viewModel.selectedPeriod == period
-
-        return Button {
-            withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
-                viewModel.selectedPeriod = period
-            }
+        Button {
+            SettingsTabButtonStyle.select(period, in: $viewModel.selectedPeriod)
         } label: {
             Text(period.displayName)
-                .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
-                .foregroundStyle(periodTextColor(isSelected: isSelected))
+                .font(.system(size: 12.5, weight: .medium))
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background {
-                    if isSelected {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(periodSelectionFill)
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .stroke(periodSelectionBorder, lineWidth: 1)
-                            }
-                            .shadow(
-                                color: .black.opacity(colorScheme == .dark ? 0.14 : 0.05),
-                                radius: colorScheme == .dark ? 8 : 4,
-                                x: 0,
-                                y: 1
-                            )
-                            .matchedGeometryEffect(id: "statistics-period-selection", in: periodPickerAnimation)
-                    }
-                }
                 .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .buttonStyle(SettingsTabButtonStyle(
+            kind: .period,
+            isSelected: viewModel.selectedPeriod == period,
+            namespace: periodPickerAnimation
+        ))
     }
 
     private var periodPickerBackground: some View {
@@ -124,15 +106,6 @@ struct StatisticsView: View {
             }
     }
 
-    private var periodSelectionFill: Color {
-        Color(nsColor: .controlBackgroundColor)
-            .opacity(colorScheme == .dark ? 0.72 : 0.68)
-    }
-
-    private var periodSelectionBorder: Color {
-        Color.accentColor.opacity(colorScheme == .dark ? 0.26 : 0.16)
-    }
-
     private var periodPickerSurfaceFill: Color {
         Color(nsColor: .underPageBackgroundColor)
             .opacity(colorScheme == .dark ? 0.84 : 0.72)
@@ -140,14 +113,6 @@ struct StatisticsView: View {
 
     private var periodPickerSurfaceBorder: Color {
         Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.05)
-    }
-
-    private func periodTextColor(isSelected: Bool) -> Color {
-        if isSelected {
-            return Color.accentColor
-        }
-
-        return Color(nsColor: .secondaryLabelColor)
     }
 }
 
