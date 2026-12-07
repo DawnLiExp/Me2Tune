@@ -74,6 +74,7 @@ struct SettingsView: View {
     @State private var showThemeChangeAlert = false
     @State private var pendingLanguage: LanguageManager.AppLanguage?
     @State private var pendingTheme: ThemeManager.ThemeMode?
+    @State private var pageFadeTrigger = false
     @Namespace private var tabAnimation
     @State private var selectedTab: SettingsTab = .features
     
@@ -193,6 +194,9 @@ struct SettingsView: View {
     
     private func tabButton(_ tab: SettingsTab) -> some View {
         Button {
+            if tab != selectedTab, !SettingsTabButtonStyle.isKeyboardActivation {
+                pageFadeTrigger.toggle()
+            }
             SettingsTabButtonStyle.select(tab, in: $selectedTab)
         } label: {
             HStack(spacing: 6) {
@@ -224,6 +228,12 @@ struct SettingsView: View {
                 }
             }
             .padding(24)
+        }
+        .keyframeAnimator(initialValue: 1.0, trigger: pageFadeTrigger) { content, opacity in
+            content.opacity(opacity)
+        } keyframes: { _ in
+            MoveKeyframe(0.45)
+            LinearKeyframe(1.0, duration: 0.16, timingCurve: .easeOut)
         }
     }
     

@@ -12,10 +12,14 @@ struct SettingsTabButtonStyle: ButtonStyle {
     let isSelected: Bool
     let namespace: Namespace.ID
 
+    static var isKeyboardActivation: Bool {
+        let event = NSApp.currentEvent?.type
+        return event == .keyDown || event == .keyUp
+    }
+
     static func select<Value: Equatable>(_ value: Value, in selection: Binding<Value>) {
         guard selection.wrappedValue != value else { return }
-        let event = NSApp.currentEvent?.type
-        withTransaction(\.disablesAnimations, event == .keyDown || event == .keyUp) {
+        withTransaction(\.disablesAnimations, isKeyboardActivation) {
             selection.wrappedValue = value
         }
     }
@@ -24,10 +28,6 @@ struct SettingsTabButtonStyle: ButtonStyle {
         configuration.label
             .foregroundStyle(isSelected ? Color.accentColor : Color(nsColor: .secondaryLabelColor))
             .animation(.easeInOut(duration: 0.15), value: isSelected)
-            .background {
-                shape.fill(Color.primary.opacity(configuration.isPressed ? 0.04 : 0))
-                    .animation(.easeOut(duration: configuration.isPressed ? 0.08 : 0.10), value: configuration.isPressed)
-            }
             .background {
                 if isSelected {
                     selectionBackground
