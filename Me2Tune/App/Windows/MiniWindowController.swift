@@ -72,7 +72,6 @@ final class MiniWindowController {
         
         panel.contentView = hostingView
         panel.isMovableByWindowBackground = true
-        panel.becomesKeyOnlyIfNeeded = true
         
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -106,15 +105,11 @@ private final class MiniPanel: NSPanel {
     override var canBecomeMain: Bool {
         return false
     }
-    
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if event.modifierFlags.contains(.command),
-           event.charactersIgnoringModifiers == "w"
-        {
-            orderOut(nil)
-            return true
-        }
-        return super.performKeyEquivalent(with: event)
+
+    override func sendEvent(_ event: NSEvent) {
+        // A docked lyrics window can keep keyboard focus when its borderless parent is clicked.
+        if event.type == .leftMouseDown, !isKeyWindow { makeKey() }
+        super.sendEvent(event)
     }
     
     override func orderOut(_ sender: Any?) {

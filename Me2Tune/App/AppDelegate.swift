@@ -325,63 +325,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     
     private func setupWindowCommandHandler() {
         windowCommandMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, event.modifierFlags.contains(.command) else { return event }
-            
-            let closesWindow = event.keyCode == 13 || event.charactersIgnoringModifiers == "w"
-            let savesTags = event.keyCode == 1 || event.charactersIgnoringModifiers == "s"
-            guard closesWindow || savesTags else { return event }
-            
-            if let editor = self.tagEditor {
-                // Leave native file panels and alert sheets their own close behavior.
-                if NSApp.keyWindow is NSOpenPanel { return event }
-                if editor.showUnsavedPrompt { return closesWindow ? nil : event }
-                if savesTags {
-                    guard event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
-                          NSApp.keyWindow === editor.editingWindow else { return event }
-                    editor.save()
-                    return nil
-                }
-                editor.requestClose()
+            guard let self,
+                  event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
+                  let window = NSApp.keyWindow else { return event }
+
+            if event.keyCode == 13 || event.charactersIgnoringModifiers == "w" {
+                return self.handleCommandW(for: window) ? nil : event
+            }
+            if event.keyCode == 1 || event.charactersIgnoringModifiers == "s",
+               let editor = self.tagEditor, window === editor.editingWindow, !editor.showUnsavedPrompt {
+                editor.save()
                 return nil
             }
-            guard closesWindow else { return event }
-            // 优先处理鼠标位置所在的窗口
-            let mouseLocation = NSEvent.mouseLocation
-            for window in NSApp.windows where window.isVisible && window.frame.contains(mouseLocation) {
-                self.handleCommandW(for: window)
-                return nil
-            }
-            
-            // 回退到当前关键窗口
-            if let keyWindow = NSApp.keyWindow {
-                self.handleCommandW(for: keyWindow)
-                return nil
-            }
-            
             return event
         }
-        
+
         logger.debug("Window command handler installed")
     }
 
-    /// ✅ 优化：使用 switch 语句，更清晰的窗口类型判断
-    private func handleCommandW(for window: NSWindow) {
-        if window === LyricsWindowController.shared.window {
+    func handleCommandW(for window: NSWindow) -> Bool {
+        if let editor = tagEditor, window === editor.editingWindow {
+            if !editor.showUnsavedPrompt { editor.requestClose() }
+            return true
+        }
+        if window === dockingCoordinator.lyricsWindow {
             dockingCoordinator.lyricsWillMiniaturize()
             window.miniaturize(nil)
-            return
+            return true
         }
-        switch window {
-        case is NSPanel:
-            // Mini 播放器窗口：隐藏
-            window.orderOut(nil)
-            logger.debug("⌘+W → Hide Mini window")
-            
-        default:
-            // 主窗口或其他窗口：最小化
-            window.miniaturize(nil)
-            logger.debug("⌘+W → Minimize window")
+        guard window === dockingCoordinator.playerWindow else { return false }
+        switch dockingCoordinator.mode {
+        case .full: window.miniaturize(nil)
+        case .mini: window.orderOut(nil)
         }
+        return true
     }
 }
 

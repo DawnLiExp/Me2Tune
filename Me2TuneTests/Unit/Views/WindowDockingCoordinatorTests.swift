@@ -123,6 +123,35 @@ struct WindowDockingCoordinatorTests {
         #expect(lyrics.parent === player)
     }
 
+    @Test("⌘W 只处理获得焦点的播放窗口，设置及其他面板交还系统")
+    func closeFocusedWindow() {
+        let delegate = AppDelegate()
+        let coordinator = delegate.dockingCoordinator
+        defer { coordinator.shutdown() }
+        let player = DockingTestWindow(frame: .zero)
+        let lyrics = DockingTestWindow(frame: .zero)
+        let settings = NSWindow()
+        let panel = NSPanel()
+        coordinator.bindPlayer(player, mode: .full)
+        coordinator.bindLyrics(lyrics)
+
+        #expect(!delegate.handleCommandW(for: settings))
+        #expect(!delegate.handleCommandW(for: panel))
+        #expect(delegate.handleCommandW(for: lyrics))
+        #expect(lyrics.isMiniaturized)
+        #expect(!player.isMiniaturized)
+        #expect(delegate.handleCommandW(for: player))
+        #expect(player.isMiniaturized)
+
+        let mini = DockingTestWindow(frame: .zero)
+        coordinator.bindPlayer(mini, mode: .mini)
+        #expect(!delegate.handleCommandW(for: player))
+        #expect(!delegate.handleCommandW(for: settings))
+        #expect(mini.isVisible)
+        #expect(delegate.handleCommandW(for: mini))
+        #expect(!mini.isVisible)
+    }
+
     @Test("隐藏跟随并恢复，歌词刷新同步停止")
     func hideAndRestore() throws {
         let (coordinator, player, lyrics) = try makePair()
@@ -433,6 +462,7 @@ private final class DockingTestWindow: NSWindow {
     override var isMiniaturized: Bool { testMiniaturized }
     override var screen: NSScreen? { NSScreen.main }
 
+    override func miniaturize(_ sender: Any?) { testMiniaturized = true }
     override func orderOut(_ sender: Any?) { setVisible(false) }
     override func orderFront(_ sender: Any?) { setVisible(true) }
 

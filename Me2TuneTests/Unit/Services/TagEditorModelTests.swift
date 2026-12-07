@@ -231,6 +231,22 @@ struct TagEditorModelTests {
         #expect(try FileManager.default.attributesOfItem(atPath: alias.path)[.type] as? FileAttributeType == .typeSymbolicLink)
     }
 
+    @Test("⌘W in another window leaves an unsaved tag draft alone")
+    func closeOnlyFocusedEditor() async throws {
+        let (model, _, _, dir) = try await setup()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let delegate = AppDelegate()
+        defer { delegate.dockingCoordinator.shutdown() }
+        let editorWindow = NSWindow()
+        delegate.tagEditor = model
+        model.editingWindow = editorWindow
+        model.draft[.title] = "Unsaved title"
+        #expect(!delegate.handleCommandW(for: NSWindow()))
+        #expect(!model.showUnsavedPrompt)
+        #expect(delegate.handleCommandW(for: editorWindow))
+        #expect(model.showUnsavedPrompt)
+    }
+
     @Test("Pending input is committed before save, close, or quit checks the draft")
     func markedInputBeforeActions() async throws {
         for action in ["close", "save", "quit"] {
