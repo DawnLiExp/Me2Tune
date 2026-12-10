@@ -28,6 +28,10 @@ actor ArtworkCacheService: PlaybackArtworkProviding {
     
     private let diskCacheURL: URL
     private let metadataURL: URL
+    private var entriesByHash: [String: CacheEntry] = [:]
+    private var indexLoaded = false
+    private var accessSaveTask: Task<Void, Never>?
+    private let accessSaveDelay: Duration
     
     // MARK: - Concurrent Loading Control
     
@@ -38,13 +42,10 @@ actor ArtworkCacheService: PlaybackArtworkProviding {
         revisions[url] = UUID()
         loadingTasks.removeValue(forKey: url)?.cancel()
         memoryCache.removeObject(forKey: url as NSURL)
-        let hash = hashURL(url)
-        var metadata = loadMetadata()
-        for entry in metadata.entries where entry.urlHash == hash {
-            try? FileManager.default.removeItem(at: diskCacheURL.appendingPathComponent("\(entry.fileName).jpg"))
-        }
-        metadata.entries.removeAll { $0.urlHash == hash }
-        saveMetadata(metadata)
+        loadIndexIfNeeded()
+        guard let entry = entriesByHash.removeValue(forKey: hashURL(url)) else { return }
+        try? FileManager.default.removeItem(at: diskCacheURL.appendingPathComponent("\(entry.fileName).jpg"))
+        saveMetadata()
     }
     
     // MARK: - Types
@@ -59,17 +60,16 @@ actor ArtworkCacheService: PlaybackArtworkProviding {
     
     struct CacheMetadata: Codable, Sendable {
         let version: Int
-        var entries: [CacheEntry]
-        
-        static let current = CacheMetadata(version: 1, entries: [])
+        let entries: [CacheEntry]
     }
     
     // MARK: - Initialization
     
-    init(cacheDirectory: URL? = nil) {
+    init(cacheDirectory: URL? = nil, accessSaveDelay: Duration = .seconds(5)) {
         // ✅ 使用静态方法获取路径
         self.diskCacheURL = cacheDirectory ?? CacheConfigManager.getArtworkCacheDirectory()
         self.metadataURL = diskCacheURL.appendingPathComponent("cache_metadata.json")
+        self.accessSaveDelay = accessSaveDelay
         
         memoryCache.countLimit = 100
         memoryCache.totalCostLimit = 50 * 1024 * 1024 // 50MB
@@ -101,7 +101,7 @@ actor ArtworkCacheService: PlaybackArtworkProviding {
         // 3. Create new loading task
         let task = Task<NSImage?, Never> {
             // Check disk cache
-            if let diskCached = await loadFromDiskCache(url: url) {
+            if let diskCached = loadFromDiskCache(url: url) {
                 guard revisions[url] == revision, !Task.isCancelled else { return nil }
                 cacheInMemory(diskCached, for: url)
                 return diskCached
@@ -144,9 +144,8 @@ actor ArtworkCacheService: PlaybackArtworkProviding {
     }
     
     func getCacheStats() async -> (count: Int, totalSize: Int) {
-        let metadata = loadMetadata()
-        let totalSize = metadata.entries.reduce(0) { $0 + $1.fileSize }
-        return (metadata.entries.count, totalSize)
+        loadIndexIfNeeded()
+        return (entriesByHash.count, entriesByHash.values.reduce(0) { $0 + $1.fileSize })
     }
     
     // MARK: - Private Methods
@@ -155,15 +154,10 @@ actor ArtworkCacheService: PlaybackArtworkProviding {
         memoryCache.setObject(image, forKey: url as NSURL)
     }
     
-    private func loadFromDiskCache(url: URL) async -> NSImage? {
+    private func loadFromDiskCache(url: URL) -> NSImage? {
+        loadIndexIfNeeded()
         let urlHash = hashURL(url)
-        
-        var metadata = loadMetadata()
-        guard let entryIndex = metadata.entries.firstIndex(where: { $0.urlHash == urlHash }) else {
-            return nil
-        }
-        
-        let entry = metadata.entries[entryIndex]
+        guard let entry = entriesByHash[urlHash] else { return nil }
         let cacheFile = diskCacheURL.appendingPathComponent("\(entry.fileName).jpg")
         
         guard FileManager.default.fileExists(atPath: cacheFile.path),
@@ -172,9 +166,8 @@ actor ArtworkCacheService: PlaybackArtworkProviding {
             return nil
         }
         
-        // 更新访问时间
-        metadata.entries[entryIndex].lastAccess = Date()
-        saveMetadata(metadata)
+        entriesByHash[urlHash]?.lastAccess = Date()
+        scheduleAccessSave()
         
         return image
     }
@@ -197,24 +190,17 @@ actor ArtworkCacheService: PlaybackArtworkProviding {
             
             let fileSize = jpegData.count
             
-            var metadata = loadMetadata()
-            metadata.entries.removeAll { $0.urlHash == urlHash }
-            
-            let entry = CacheEntry(
+            entriesByHash[urlHash] = CacheEntry(
                 urlHash: urlHash,
                 fileName: finalFileName,
                 lastAccess: Date(),
                 fileSize: fileSize,
                 createdAt: Date()
             )
-            metadata.entries.append(entry)
-            
-            saveMetadata(metadata)
+            cleanupIfNeeded()
+            saveMetadata()
             
             logger.info("💾 Cached artwork: \(finalFileName).jpg (\(fileSize) bytes)")
-            
-            cleanupIfNeeded()
-            
         } catch {
             logger.error("Failed to cache artwork: \(error)")
         }
@@ -308,13 +294,11 @@ actor ArtworkCacheService: PlaybackArtworkProviding {
     }
     
     private func findAvailableFileName(baseFileName: String, urlHash: String) -> String {
-        let metadata = loadMetadata()
-        
-        if let existing = metadata.entries.first(where: { $0.urlHash == urlHash }) {
+        if let existing = entriesByHash[urlHash] {
             return existing.fileName
         }
         
-        let existingFileNames = Set(metadata.entries.map(\.fileName))
+        let existingFileNames = Set(entriesByHash.values.map(\.fileName))
         
         if !existingFileNames.contains(baseFileName) {
             return baseFileName
@@ -336,46 +320,47 @@ actor ArtworkCacheService: PlaybackArtworkProviding {
     }
     
     private func cleanupIfNeeded() {
-        var metadata = loadMetadata()
-        
-        let maxCount = CacheConfigManager.maxCacheCount
-        guard metadata.entries.count > maxCount else {
-            return
-        }
-        
-        metadata.entries.sort { $0.lastAccess < $1.lastAccess }
-        
-        let removeCount = metadata.entries.count - maxCount
-        let entriesToRemove = metadata.entries.prefix(removeCount)
-        
-        for entry in entriesToRemove {
+        let removeCount = entriesByHash.count - CacheConfigManager.maxCacheCount
+        guard removeCount > 0 else { return }
+        let oldest = entriesByHash.values.sorted { $0.lastAccess < $1.lastAccess }.prefix(removeCount)
+        for entry in oldest {
+            entriesByHash.removeValue(forKey: entry.urlHash)
             let fileURL = diskCacheURL.appendingPathComponent("\(entry.fileName).jpg")
             try? FileManager.default.removeItem(at: fileURL)
         }
-        
-        metadata.entries.removeFirst(removeCount)
-        saveMetadata(metadata)
-        
         logger.info("🧹 LRU cleanup: removed \(removeCount) oldest artworks")
     }
     
-    private func loadMetadata() -> CacheMetadata {
-        guard FileManager.default.fileExists(atPath: metadataURL.path),
-              let data = try? Data(contentsOf: metadataURL),
+    private func loadIndexIfNeeded() {
+        guard !indexLoaded else { return }
+        indexLoaded = true
+        guard let data = try? Data(contentsOf: metadataURL),
               let metadata = try? JSONDecoder().decode(CacheMetadata.self, from: data)
-        else {
-            return .current
-        }
-        
-        return metadata
+        else { return }
+        entriesByHash = Dictionary(metadata.entries.map { ($0.urlHash, $0) }, uniquingKeysWith: { first, _ in first })
     }
     
-    private func saveMetadata(_ metadata: CacheMetadata) {
-        guard let data = try? JSONEncoder().encode(metadata) else {
-            logger.error("Failed to encode artwork metadata")
-            return
+    private func scheduleAccessSave() {
+        guard accessSaveTask == nil else { return }
+        accessSaveTask = Task { [weak self, accessSaveDelay] in
+            try? await Task.sleep(for: accessSaveDelay)
+            await self?.savePendingAccesses()
         }
-        
-        try? data.write(to: metadataURL, options: .atomic)
+    }
+
+    private func savePendingAccesses() {
+        guard !Task.isCancelled else { return }
+        saveMetadata()
+    }
+
+    private func saveMetadata() {
+        accessSaveTask?.cancel()
+        accessSaveTask = nil
+        do {
+            let metadata = CacheMetadata(version: 1, entries: Array(entriesByHash.values))
+            try JSONEncoder().encode(metadata).write(to: metadataURL, options: .atomic)
+        } catch {
+            logger.error("Failed to save artwork metadata: \(error)")
+        }
     }
 }
