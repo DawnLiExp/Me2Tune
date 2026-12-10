@@ -161,6 +161,8 @@ struct RotatingVinylLayer: NSViewRepresentable {
     
     private func createArtworkLayer(bounds: CGRect) -> CALayer {
         let layer = CALayer()
+        // Pausing the rotating container also freezes implicit cover transitions.
+        layer.actions = ["contents": NSNull()]
         let artworkSize: CGFloat = 255
         let offset = (vinylSize - artworkSize) / 2
         

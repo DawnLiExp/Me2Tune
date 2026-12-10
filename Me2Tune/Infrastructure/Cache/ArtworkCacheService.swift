@@ -8,6 +8,7 @@
 import AppKit
 import CryptoKit
 import Foundation
+import ImageIO
 import OSLog
 
 nonisolated protocol PlaybackArtworkProviding: Sendable {
@@ -211,15 +212,15 @@ actor ArtworkCacheService: PlaybackArtworkProviding {
             for: url,
             includingArtworkData: true
         )?.artworkData,
-           let image = NSImage(data: artworkData)
-        {
-            return resizeImage(image, to: thumbnailSize)
+           let source = CGImageSourceCreateWithData(artworkData as CFData, nil),
+           let image = thumbnail(from: source) {
+            return image
         }
 
-        return await extractFolderArtwork(from: url)
+        return extractFolderArtwork(from: url)
     }
     
-    private func extractFolderArtwork(from url: URL) async -> NSImage? {
+    private func extractFolderArtwork(from url: URL) -> NSImage? {
         let directory = url.deletingLastPathComponent()
         let fileManager = FileManager.default
         
@@ -237,25 +238,31 @@ actor ArtworkCacheService: PlaybackArtworkProviding {
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
         
         guard let firstImage = imageFiles.first,
-              let image = NSImage(contentsOf: firstImage)
+              let source = CGImageSourceCreateWithURL(firstImage as CFURL, nil)
         else {
             return nil
         }
         
-        return resizeImage(image, to: thumbnailSize)
+        return thumbnail(from: source)
     }
     
-    private func resizeImage(_ image: NSImage, to size: CGSize) -> NSImage {
-        let newImage = NSImage(size: size)
-        
-        let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) ?? {
-            guard let tiffData = image.tiffRepresentation,
-                  let bitmap = NSBitmapImageRep(data: tiffData) else { return nil as CGImage? }
-            return bitmap.cgImage
-        }()
-        guard let cgImage else {
-            return image
-        }
+    private func thumbnail(from source: CGImageSource) -> NSImage? {
+        let index = CGImageSourceGetPrimaryImageIndex(source)
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int,
+              width > 0, height > 0 else { return nil }
+
+        // ImageIO limits the long edge. Keep enough pixels on the short edge for the square stretch.
+        let size = thumbnailSize
+        let longEdge = max(width, height)
+        let scale = min(1, size.width / CGFloat(min(width, height)))
+        let maxPixels = Int(ceil(CGFloat(longEdge) * scale))
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, index, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixels
+        ] as CFDictionary) else { return nil }
         
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue)
@@ -269,16 +276,17 @@ actor ArtworkCacheService: PlaybackArtworkProviding {
             space: colorSpace,
             bitmapInfo: bitmapInfo.rawValue
         ) else {
-            return image
+            return nil
         }
         
         context.interpolationQuality = .high
         context.draw(cgImage, in: CGRect(origin: .zero, size: size))
         
         guard let resizedCGImage = context.makeImage() else {
-            return image
+            return nil
         }
         
+        let newImage = NSImage(size: size)
         let resizedBitmap = NSBitmapImageRep(cgImage: resizedCGImage)
         newImage.addRepresentation(resizedBitmap)
         

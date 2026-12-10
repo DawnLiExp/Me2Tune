@@ -86,6 +86,31 @@ struct ArtworkCacheServiceTests {
         await FileMetadataReader.shared.invalidate(url: url)
     }
 
+    @Test("Wide covers retain fine detail along the short edge after square stretching")
+    func wideCoverDetail() async throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        // Each band should be two pixels tall in the final 300×300 cover.
+        let context = try #require(CGContext(data: nil, width: 1800, height: 600,
+            bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        for band in 0..<150 {
+            context.setFillColor(gray: band.isMultiple(of: 2) ? 0 : 1, alpha: 1)
+            context.fill(CGRect(x: 0, y: band * 4, width: 1800, height: 4))
+        }
+        let original = NSBitmapImageRep(cgImage: try #require(context.makeImage()))
+        let png = try #require(original.representation(using: .png, properties: [:]))
+        try png.write(to: root.appendingPathComponent("cover.png"))
+
+        let cache = ArtworkCacheService(cacheDirectory: root.appendingPathComponent("cache"))
+        let url = root.appendingPathComponent("missing.mp3")
+        let image = try #require(await cache.artwork(for: url))
+        let rep = try bitmap(image)
+        let rows = try (0..<300).map { try pixel(rep, x: 150, y: $0).redComponent > 0.5 }
+        #expect(zip(rows, rows.dropFirst()).filter { $0 != $1 }.count == 149)
+        await FileMetadataReader.shared.invalidate(url: url)
+    }
+
     private func temporaryDirectory() throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("ArtworkTest-\(UUID())")
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
