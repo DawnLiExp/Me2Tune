@@ -103,6 +103,24 @@ struct DataServiceTests {
         #expect(playlistTracks[1].title == "Track 2")
     }
     
+    @Test("重新读取超过两万首的播放列表，末首和总数与存储一致")
+    func playlistBeyondTwentyThousand() throws {
+        let data = try createTestDataService()
+        let count = 20_001
+        for index in 0..<count {
+            let track = SDTrack.makeSample(urlString: "file:///large/\(index).flac")
+            track.isInPlaylist = true
+            track.playlistOrder = index
+            data.insert(track)
+        }
+        try data.save()
+
+        let reader = DataService(context: ModelContext(data.modelContainer))
+        let tracks = try reader.fetchPlaylistTracks()
+        #expect(tracks.count == count)
+        #expect(tracks.last?.playlistOrder == count - 1)
+    }
+
     @Test("统计播放列表歌曲数量")
     func testPlaylistTrackCount() throws {
         // Arrange
