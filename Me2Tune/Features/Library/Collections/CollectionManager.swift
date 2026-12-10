@@ -23,14 +23,18 @@ final class CollectionManager {
 
     private(set) var albums: [Album] = []
     private(set) var isLoaded = false
-    private(set) var isLoading = false
+    private(set) var loadError: AppError?
+    var isLoading: Bool { loadTask != nil }
 
     var lastScrollAlbumId: UUID?
 
     // MARK: - Private Properties
 
     private let libraryStore: LibraryStore
-    private var delayedLoadTask: Task<Void, Never>?
+    private let readAlbums: @MainActor () async throws -> [Album]
+    @ObservationIgnored private var delayedLoadTask: Task<Void, Never>?
+    private var loadTask: Task<Void, Never>?
+    @ObservationIgnored private var needsReload = false
 
     // MARK: - Computed Properties
 
@@ -40,14 +44,16 @@ final class CollectionManager {
 
     // MARK: - Initialization
 
-    init(libraryStore: LibraryStore) {
+    init(libraryStore: LibraryStore, readAlbums: (@MainActor () async throws -> [Album])? = nil) {
         self.libraryStore = libraryStore
+        self.readAlbums = readAlbums ?? libraryStore.albums
         logger.debug("✅ CollectionManager initialized")
     }
 
     // MARK: - Delayed Loading
 
     func refreshTrackMetadata(_ track: AudioTrack) {
+        needsReload = isLoading
         for albumIndex in albums.indices {
             for trackIndex in albums[albumIndex].tracks.indices where albums[albumIndex].tracks[trackIndex].id == track.id {
                 albums[albumIndex].tracks[trackIndex] = track
@@ -56,24 +62,12 @@ final class CollectionManager {
     }
 
     func scheduleDelayedLoad(delay: TimeInterval = 0.5) {
-        guard delayedLoadTask == nil else {
-            logger.debug("Delayed load already scheduled, skipping")
-            return
-        }
-
-        delayedLoadTask = Task { @MainActor in
-            do {
-                try await Task.sleep(for: .seconds(delay))
-            } catch {
-                logger.debug("Delayed load cancelled")
-                return
-            }
-
-            logger.info("⏰ Starting delayed collection load after \(delay)s sleep")
-            await loadCollections()
-
-            self.isLoaded = true
+        guard !isLoaded, !isLoading, delayedLoadTask == nil else { return }
+        delayedLoadTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled, let self else { return }
             self.delayedLoadTask = nil
+            await self.ensureLoaded()
         }
     }
 
@@ -87,16 +81,16 @@ final class CollectionManager {
 
     func ensureLoaded() async {
         guard !isLoaded else { return }
-
-        if let task = delayedLoadTask {
-            task.cancel()
-            delayedLoadTask = nil
+        delayedLoadTask?.cancel()
+        delayedLoadTask = nil
+        if let loadTask {
+            await loadTask.value
+            return
         }
-
-        isLoading = true
-        await loadCollections()
-        isLoaded = true
-        isLoading = false
+        loadError = nil
+        let task = Task { await loadCollections() }
+        loadTask = task
+        await task.value
     }
 
     // MARK: - Single Album Loading
@@ -113,6 +107,7 @@ final class CollectionManager {
 
     func addAlbumFromPlaylist(name: String, tracks: [AudioTrack]) async throws(AppError) -> UUID? {
         await ensureLoaded()
+        if let loadError { throw loadError }
 
         guard !tracks.isEmpty else {
             logger.warning("Cannot create album from empty playlist")
@@ -125,6 +120,7 @@ final class CollectionManager {
     @discardableResult
     func addAlbum(from url: URL) async -> [AlbumImportFailure] {
         await ensureLoaded()
+        if let loadError { return [AlbumImportFailure(folder: url, error: loadError)] }
         let importedFolders = Set(albums.compactMap { $0.folderURL?.path })
         return await importFolders(from: url, skipping: importedFolders)
     }
@@ -140,12 +136,14 @@ final class CollectionManager {
 
     func removeAlbum(id: UUID) throws(AppError) {
         try libraryStore.removeAlbum(id: id)
+        needsReload = isLoading
         albums.removeAll { $0.id == id }
     }
 
     func renameAlbum(id: UUID, newName: String) throws(AppError) {
         guard let index = albums.firstIndex(where: { $0.id == id }), albums[index].name != newName else { return }
         try libraryStore.renameAlbum(id: id, newName: newName)
+        needsReload = isLoading
         albums[index].name = newName
     }
 
@@ -156,23 +154,34 @@ final class CollectionManager {
         reordered.insert(moved, at: destination)
 
         try libraryStore.reorderAlbums(reordered.map(\.id))
+        needsReload = isLoading
         albums = reordered
     }
 
     func clearAllAlbums() throws(AppError) {
         try libraryStore.clearAlbums()
+        needsReload = isLoading
         albums.removeAll()
     }
 
     // MARK: - Private Methods
 
     private func loadCollections() async {
-        do {
-            albums = try libraryStore.albums()
-            logger.info("Loaded \(self.albums.count) albums")
-        } catch {
-            logger.notice("No existing collections to load")
-        }
+        defer { loadTask = nil }
+        // A write can commit while the background context is reading the previous state.
+        repeat {
+            needsReload = false
+            do {
+                let snapshot = try await readAlbums()
+                guard !needsReload else { continue }
+                albums = snapshot
+                isLoaded = true
+            } catch {
+                guard !needsReload else { continue }
+                loadError = .swiftDataFailed(underlying: error)
+                logger.logError(error, context: "loadCollections")
+            }
+        } while needsReload
     }
 
     // MARK: - File Scanning

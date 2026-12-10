@@ -21,7 +21,7 @@ struct Album: Identifiable, Equatable, Sendable {
     }
 
     /// 支持指定 ID 的初始化（用于 SwiftData DTO 转换）
-    init(id: UUID, name: String, folderURL: URL?, tracks: [AudioTrack]) {
+    nonisolated init(id: UUID, name: String, folderURL: URL?, tracks: [AudioTrack]) {
         self.id = id
         self.name = name
         self.folderURL = folderURL

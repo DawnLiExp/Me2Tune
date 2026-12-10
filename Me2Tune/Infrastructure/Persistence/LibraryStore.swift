@@ -75,8 +75,8 @@ final class LibraryStore {
 
     // MARK: - Albums
 
-    func albums() throws(AppError) -> [Album] {
-        try dataService.fetchAlbums().map { $0.toAlbum() }
+    func albums() async throws -> [Album] {
+        try await LibrarySnapshotReader.albums(in: dataService.modelContext.container)
     }
 
     func album(id: UUID) -> Album? {

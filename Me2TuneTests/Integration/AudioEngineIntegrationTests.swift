@@ -579,7 +579,7 @@ struct AudioEngineIntegrationTests {
         let position = core.getCurrentPlaybackTime()
         try vm.clearAllAlbums()
         #expect(collection.albums.isEmpty)
-        #expect(try store.albums().isEmpty)
+        #expect(try await store.albums().isEmpty)
         if playingAlbum {
             #expect(!core.isPlaying && core.queuedTrackID == nil && vm.currentTrack == nil)
             #expect(!coordinator.canGoNext && !coordinator.canGoPrevious)

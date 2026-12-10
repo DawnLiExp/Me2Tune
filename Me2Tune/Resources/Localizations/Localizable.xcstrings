@@ -1,6 +1,12 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "library_retry_load_albums" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Retry Loading Albums" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "重新加载专辑" } }
+      }
+    },
     "library_clear_playlist_failed" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Couldn’t clear the playlist" } },

@@ -96,7 +96,7 @@ struct SearchTests {
         let next = SearchEngine.SearchData(playlist: Array(data.playlist.reversed()), albums: data.albums)
         let oldRequest = SearchEngine.Request(query: "old", version: data.version)
         let newRequest = SearchEngine.Request(query: dataChange ? "old" : "new", version: dataChange ? next.version : data.version)
-        let gate = SearchGate()
+        let gate = SuspensionGate()
         var batch: SearchEngine.Batch?
         let old = Task {
             await SearchEngine.run(request: oldRequest, data: data, canPublish: { true }, compute: { _, _ in
@@ -119,7 +119,7 @@ struct SearchTests {
     func closingAndReopening() async {
         let data = SearchFixtures.data()
         let request = SearchEngine.Request(query: "shared", version: data.version)
-        let gate = SearchGate()
+        let gate = SuspensionGate()
         var isClosing = false
         var batch: SearchEngine.Batch?
         let old = Task {
@@ -142,7 +142,7 @@ struct SearchTests {
     func disappearanceAndSameRequestReopen() async {
         let data = SearchFixtures.data()
         let request = SearchEngine.Request(query: "shared", version: data.version)
-        let gate = SearchGate()
+        let gate = SuspensionGate()
         var batch: SearchEngine.Batch?
         let old = Task {
             await SearchEngine.run(request: request, data: data, canPublish: { true }, compute: { _, _ in
@@ -178,30 +178,6 @@ struct SearchTests {
         }
         task.cancel()
         await task.value
-    }
-}
-
-@MainActor
-private final class SearchGate {
-    private var completion: CheckedContinuation<Void, Never>?
-    private var started: CheckedContinuation<Void, Never>?
-
-    func suspend() async {
-        await withCheckedContinuation { completion in
-            self.completion = completion
-            started?.resume()
-            started = nil
-        }
-    }
-
-    func waitUntilStarted() async {
-        if completion != nil { return }
-        await withCheckedContinuation { started = $0 }
-    }
-
-    func finish() {
-        completion?.resume()
-        completion = nil
     }
 }
 

@@ -94,8 +94,7 @@ extension SDTrack {
         )
     }
 
-    @MainActor
-    func toAudioTrack() -> AudioTrack {
+    nonisolated func toAudioTrack() -> AudioTrack {
         let url = URL(string: urlString) ?? URL(fileURLWithPath: urlString)
         let format = AudioFormat(
             codec: codec,

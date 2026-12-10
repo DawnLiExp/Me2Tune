@@ -187,14 +187,7 @@ final class DataService: DataServiceProtocol {
     // MARK: - Album Operations
 
     func fetchAlbums() throws(AppError) -> [SDAlbum] {
-        let descriptor = FetchDescriptor<SDAlbum>(
-            sortBy: [SortDescriptor(\.displayOrder), SortDescriptor(\.stableId)]
-        )
-        do {
-            return try modelContext.fetch(descriptor)
-        } catch {
-            throw AppError.swiftDataFailed(underlying: error)
-        }
+        try fetch(LibrarySnapshotReader.orderedAlbums)
     }
 
     func findAlbum(byFolderURL urlString: String) -> SDAlbum? {

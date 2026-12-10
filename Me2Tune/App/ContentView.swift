@@ -209,12 +209,13 @@ struct ContentView: View {
     private var searchOverlay: some View {
         SearchOverlayView(
             isPresented: $showSearchOverlay,
-            searchData: SearchOverlayView.SearchData(
+            searchData: collectionManager.isLoaded || collectionManager.loadError != nil ? SearchOverlayView.SearchData(
                 playlist: playerViewModel.playlistManager.tracks,
                 albums: collectionManager.albums
-            ),
+            ) : nil,
             onResultSelected: handleSearchResult
         )
+        .task { await collectionManager.ensureLoaded() }
     }
 
     private func handleSearchResult(_ result: SearchOverlayView.SearchResult) {

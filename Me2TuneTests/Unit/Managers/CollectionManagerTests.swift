@@ -53,7 +53,7 @@ struct CollectionManagerTests {
     }
     
     @Test("计算属性 - albumCount")
-    func testAlbumCount() throws {
+    func testAlbumCount() async throws {
         let (manager, dataService) = try setup()
         
         // 初始为空
@@ -68,10 +68,8 @@ struct CollectionManagerTests {
         
         // 重新创建 manager 以加载数据
         let manager2 = CollectionManager(dataService: dataService)
-        Task {
-            await manager2.ensureLoaded()
-            #expect(manager2.albumCount == 2)
-        }
+        await manager2.ensureLoaded()
+        #expect(manager2.albumCount == 2)
     }
     
     // MARK: - 延迟加载测试
@@ -149,6 +147,96 @@ struct CollectionManagerTests {
         #expect(manager.isLoaded)
     }
     
+    @Test("导入与启动预读共用一次读取，保留已有专辑和新增专辑")
+    func importDuringLoad() async throws {
+        let (_, data, _) = try setupWithAlbums(count: 1)
+        let store = LibraryStore(dataService: data)
+        let gate = SuspensionGate()
+        var reads = 0
+        let manager = CollectionManager(libraryStore: store) {
+            reads += 1
+            let snapshot = try await store.albums()
+            if reads == 1 { await gate.suspend() }
+            return snapshot
+        }
+        manager.scheduleDelayedLoad(delay: 0)
+        await gate.waitUntilStarted()
+        #expect(manager.isLoading)
+        Task { gate.finish() }
+        _ = try await manager.addAlbumFromPlaylist(name: "Added", tracks: [SDTrack.makeSample().toAudioTrack()])
+        #expect(reads == 1)
+        #expect(manager.albums.map(\.name) == ["Album 0", "Added"])
+        #expect(manager.isLoaded && !manager.isLoading)
+    }
+
+    enum ChangeDuringLoad: CaseIterable { case rename, remove, clear, editTags }
+
+    @Test("读取期间修改收藏或标签，搜索可见已提交的最新内容", arguments: ChangeDuringLoad.allCases)
+    func writeDuringLoad(change: ChangeDuringLoad) async throws {
+        let (_, data, albums) = try setupWithAlbums(count: 2)
+        let track = SDTrack.makeSample()
+        data.insert(track)
+        data.insert(SDAlbumTrackEntry(trackOrder: 0, album: albums[1], track: track))
+        try data.save()
+        let store = LibraryStore(dataService: data)
+        let gate = SuspensionGate()
+        var first = true
+        let manager = CollectionManager(libraryStore: store) {
+            let snapshot = try await store.albums()
+            if first {
+                first = false
+                await gate.suspend()
+            }
+            return snapshot
+        }
+        manager.populateWithSingleAlbum(albums[0].toAlbum())
+        let load = Task { await manager.ensureLoaded() }
+        await gate.waitUntilStarted()
+        switch change {
+        case .rename:
+            try manager.renameAlbum(id: albums[0].stableId, newName: "Renamed")
+        case .remove:
+            try manager.removeAlbum(id: albums[0].stableId)
+        case .clear:
+            try manager.clearAllAlbums()
+        case .editTags:
+            track.title = "Updated"
+            try data.save()
+            manager.refreshTrackMetadata(track.toAudioTrack())
+        }
+        gate.finish()
+        await load.value
+        #expect(manager.isLoaded)
+        let saved = try await store.albums()
+        #expect(manager.albums.map(\.name) == saved.map(\.name))
+        if change == .editTags {
+            let search = SearchEngine(searchData: .init(playlist: [], albums: manager.albums))
+            let results = try await search.search(query: "updated")
+            #expect(results.map(\.title) == ["Updated"])
+        }
+    }
+
+    @Test("读取失败保留恢复播放的专辑，下次打开可以重试")
+    func retryAfterLoadFailure() async throws {
+        let (_, data, albums) = try setupWithAlbums(count: 2)
+        let store = LibraryStore(dataService: data)
+        var fail = true
+        let manager = CollectionManager(libraryStore: store) {
+            if fail {
+                fail = false
+                throw AppError.persistenceFailed("read")
+            }
+            return try await store.albums()
+        }
+        manager.populateWithSingleAlbum(albums[1].toAlbum())
+        await manager.ensureLoaded()
+        #expect(!manager.isLoaded && manager.loadError != nil)
+        #expect(manager.albums.map(\.id) == [albums[1].stableId])
+        await manager.ensureLoaded()
+        #expect(manager.isLoaded && manager.loadError == nil)
+        #expect(manager.albums.map(\.id) == albums.map(\.stableId))
+    }
+
     @Test("单专辑预填充 - populateWithSingleAlbum")
     func testPopulateWithSingleAlbum() throws {
         let (manager, _) = try setup()

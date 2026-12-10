@@ -11,7 +11,7 @@ struct SearchOverlayView: View {
     @Binding var isPresented: Bool
     @FocusState private var isSearchFocused: Bool
 
-    let searchData: SearchData
+    let searchData: SearchData?
     let onResultSelected: (SearchResult) -> Void
 
     @State private var searchText = ""
@@ -26,7 +26,7 @@ struct SearchOverlayView: View {
     typealias SearchResult = SearchEngine.SearchResult
 
     private var request: SearchEngine.Request? {
-        guard !isClosing, isPresented else { return nil }
+        guard !isClosing, isPresented, let searchData else { return nil }
         return SearchEngine.Request(query: debouncedSearchText, version: searchData.version)
     }
 
@@ -58,7 +58,7 @@ struct SearchOverlayView: View {
             debounceSearch(newValue)
         }
         .task(id: request) {
-            guard let request else { return }
+            guard let request, let searchData else { return }
             await SearchEngine.run(
                 request: request,
                 data: searchData,

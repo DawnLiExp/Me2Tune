@@ -115,6 +115,30 @@ struct TestPlaybackArtwork: PlaybackArtworkProviding {
 }
 
 @MainActor
+final class SuspensionGate {
+    private var completion: CheckedContinuation<Void, Never>?
+    private var started: CheckedContinuation<Void, Never>?
+
+    func suspend() async {
+        await withCheckedContinuation { completion in
+            self.completion = completion
+            started?.resume()
+            started = nil
+        }
+    }
+
+    func waitUntilStarted() async {
+        if completion != nil { return }
+        await withCheckedContinuation { started = $0 }
+    }
+
+    func finish() {
+        completion?.resume()
+        completion = nil
+    }
+}
+
+@MainActor
 final class HeldPlaybackArtwork: PlaybackArtworkProviding {
     private var nextURL: URL?
     private var continuation: CheckedContinuation<NSImage?, Never>?

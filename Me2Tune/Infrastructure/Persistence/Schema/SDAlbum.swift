@@ -45,8 +45,7 @@ final class SDAlbum {
 // MARK: - DTO Conversion
 
 extension SDAlbum {
-    @MainActor
-    func toAlbum() -> Album {
+    nonisolated func toAlbum() -> Album {
         let folderURL: URL? = if let folderURLString {
             URL(string: folderURLString) ?? URL(fileURLWithPath: folderURLString)
         } else {

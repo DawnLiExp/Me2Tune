@@ -147,6 +147,10 @@ struct CollectionsGridView: View {
             if albums.isEmpty {
                 if isLoaded {
                     emptyStateView
+                } else if collectionManager.loadError != nil {
+                    Button("library_retry_load_albums") {
+                        Task { await onEnsureLoaded() }
+                    }
                 } else {
                     loadingView
                 }
