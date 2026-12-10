@@ -487,7 +487,7 @@ struct PlaybackCoordinatorTests {
         let data = try createTestDataService()
         let store = LibraryStore(dataService: data)
         let tracks = makeTracks(count: 3)
-        _ = try store.appendPlaylistTracks([tracks[2]], startingAt: 0)
+        _ = try store.appendPlaylistTracks([tracks[2]])
         let saved = try store.createAlbum(name: "Album", folderURL: nil, tracks: tracks)
         let album = try #require(saved)
         let collection = CollectionManager(libraryStore: store)

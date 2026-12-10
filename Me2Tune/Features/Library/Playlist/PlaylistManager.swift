@@ -36,6 +36,7 @@ final class PlaylistManager {
     // MARK: - Published States
 
     private var entries: [PlaylistEntry] = []
+    private var needsOrderRepair = false
     var isLoading: Bool { loadingCount > 0 }
     private(set) var loadingCount = 0
 
@@ -152,10 +153,10 @@ final class PlaylistManager {
         guard !newDTOTracks.isEmpty else {
             return AddTracksResult(newTracksCount: 0, firstNewTrackIndex: nil, existingTrackIndices: existingTrackIndices)
         }
-        let baseOrder = entries.count
+        let firstNewIndex = entries.count
         let newEntries: [PlaylistEntry]
         do {
-            newEntries = try libraryStore.appendPlaylistTracks(newDTOTracks, startingAt: baseOrder)
+            newEntries = try libraryStore.appendPlaylistTracks(newDTOTracks)
         } catch {
             logger.logError(error, context: "addTracks")
             return AddTracksResult(newTracksCount: 0, firstNewTrackIndex: nil,
@@ -164,7 +165,7 @@ final class PlaylistManager {
 
         entries.append(contentsOf: newEntries)
         logger.logPerformance("Add \(newEntries.count) tracks", duration: CFAbsoluteTimeGetCurrent() - startTime)
-        return AddTracksResult(newTracksCount: newEntries.count, firstNewTrackIndex: baseOrder,
+        return AddTracksResult(newTracksCount: newEntries.count, firstNewTrackIndex: firstNewIndex,
                                existingTrackIndices: existingTrackIndices)
     }
 
@@ -180,25 +181,27 @@ final class PlaylistManager {
         guard !entries.isEmpty else { return }
         try libraryStore.clearPlaylist(entries)
         entries.removeAll()
+        needsOrderRepair = false
     }
 
     func moveTrack(from source: Int, to destination: Int) throws(AppError) {
         guard entries.indices.contains(source), entries.indices.contains(destination), source != destination else { return }
-        let start = min(source, destination)
-        let range = start...max(source, destination)
+        let range = needsOrderRepair ? entries.indices : min(source, destination)..<(max(source, destination) + 1)
+        let start = range.lowerBound
         var reordered = Array(entries[range])
         let moved = reordered.remove(at: source - start)
         reordered.insert(moved, at: destination - start)
 
-        try libraryStore.reorderPlaylist(reordered, startingAt: start)
+        try libraryStore.reorderPlaylist(reordered, repairOrder: needsOrderRepair)
         entries.replaceSubrange(range, with: reordered)
+        needsOrderRepair = false
     }
 
     // MARK: - Private Methods - Persistence
 
     private func loadPlaylistContent() {
         do {
-            entries = try libraryStore.playlistEntries()
+            (entries, needsOrderRepair) = try libraryStore.playlistEntries()
             logger.info("📋 Loaded \(self.entries.count) playlist tracks")
         } catch {
             logger.notice("No saved playlist content found")

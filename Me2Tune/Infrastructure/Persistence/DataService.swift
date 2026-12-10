@@ -151,7 +151,7 @@ final class DataService: DataServiceProtocol {
     func fetchPlaylistTracks() throws(AppError) -> [SDTrack] {
         let descriptor = FetchDescriptor<SDTrack>(
             predicate: #Predicate { $0.isInPlaylist == true },
-            sortBy: [SortDescriptor(\.playlistOrder)]
+            sortBy: [SortDescriptor(\.playlistOrder), SortDescriptor(\.stableId)]
         )
         do {
             return try modelContext.fetch(descriptor)

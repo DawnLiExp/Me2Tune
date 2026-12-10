@@ -568,7 +568,7 @@ struct AudioEngineIntegrationTests {
         let collection = CollectionManager(libraryStore: store)
         _ = try await collection.addAlbumFromPlaylist(name: "Album", tracks: tracks)
         let album = try #require(collection.albums.first)
-        if !playingAlbum { _ = try store.appendPlaylistTracks(tracks, startingAt: 0) }
+        if !playingAlbum { _ = try store.appendPlaylistTracks(tracks) }
         let core = AudioPlayerCore()
         let coordinator = makeTestPlaybackCoordinator(collectionManager: collection, dataService: data, playerCore: core)
         let vm = PlayerViewModel(coordinator: coordinator)

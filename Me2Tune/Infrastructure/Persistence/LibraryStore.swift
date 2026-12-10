@@ -11,13 +11,28 @@ final class LibraryStore {
 
     // MARK: - Playlist
 
-    func playlistEntries() throws(AppError) -> [PlaylistEntry] {
-        try dataService.fetchPlaylistTracks().map { PlaylistEntry(track: $0.toAudioTrack(), urlString: $0.urlString) }
+    func playlistEntries() throws(AppError) -> (entries: [PlaylistEntry], needsOrderRepair: Bool) {
+        var previousOrder: Int?
+        var needsOrderRepair = false
+        let entries = try dataService.fetchPlaylistTracks().map { record in
+            let order = record.playlistOrder
+            if order == nil || order == previousOrder { needsOrderRepair = true }
+            previousOrder = order
+            return PlaylistEntry(track: record.toAudioTrack(), urlString: record.urlString)
+        }
+        return (entries, needsOrderRepair)
     }
 
-    func appendPlaylistTracks(_ tracks: [AudioTrack], startingAt start: Int) throws(AppError) -> [PlaylistEntry] {
+    func appendPlaylistTracks(_ tracks: [AudioTrack]) throws(AppError) -> [PlaylistEntry] {
         let writer = dataService.makeLibraryWriter()
         var byURL = try writer.findTracks(byURLs: tracks.map { $0.url.absoluteString })
+        // Deletions leave gaps, so the visible count is not the next stored position.
+        var last = FetchDescriptor<SDTrack>(
+            predicate: #Predicate { $0.isInPlaylist == true },
+            sortBy: [SortDescriptor(\.playlistOrder, order: .reverse)]
+        )
+        last.fetchLimit = 1
+        let start = (try writer.fetch(last).first?.playlistOrder ?? -1) + 1
         var entries: [PlaylistEntry] = []
         for track in tracks {
             let record = trackRecord(for: track, byURL: &byURL, using: writer)
@@ -31,11 +46,8 @@ final class LibraryStore {
 
     func removePlaylistTrack(at index: Int, in entries: [PlaylistEntry]) throws(AppError) {
         let writer = dataService.makeLibraryWriter()
-        let affected = try records(for: entries[index...], using: writer)
-        removeFromPlaylist(affected[0], using: writer)
-        for (offset, record) in affected.dropFirst().enumerated() {
-            record.playlistOrder = index + offset
-        }
+        let record = try records(for: entries[index...index], using: writer)[0]
+        removeFromPlaylist(record, using: writer)
         try writer.save()
     }
 
@@ -53,10 +65,14 @@ final class LibraryStore {
         if record.albumEntries.isEmpty { writer.delete(record) }
     }
 
-    func reorderPlaylist(_ entries: [PlaylistEntry], startingAt start: Int) throws(AppError) {
+    func reorderPlaylist(_ entries: [PlaylistEntry], repairOrder: Bool) throws(AppError) {
         let writer = dataService.makeLibraryWriter()
-        for (offset, record) in try records(for: entries[...], using: writer).enumerated() {
-            record.playlistOrder = start + offset
+        let moved = try records(for: entries[...], using: writer)
+        // Reuse only the positions in this interval. Legacy ties require the full visible order.
+        let positions = repairOrder ? Array(moved.indices) : moved.compactMap(\.playlistOrder).sorted()
+        guard positions.count == moved.count else { throw .persistenceFailed("reorder playlist") }
+        for (record, position) in zip(moved, positions) where record.playlistOrder != position {
+            record.playlistOrder = position
         }
         try writer.save()
     }

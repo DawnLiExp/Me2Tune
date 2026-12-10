@@ -115,11 +115,79 @@ struct PlaylistManagerTests {
         #expect(dbTracks.count == 1, "DB should have 1 playlist track, found \(dbTracks.count)")
         if !dbTracks.isEmpty {
             #expect(dbTracks[0].title == "song2", "DB track should be song2")
-            #expect(dbTracks[0].playlistOrder == 0, "song2 should be reindexed to 0, found \(String(describing: dbTracks[0].playlistOrder))")
+            #expect(dbTracks[0].playlistOrder == 1)
         }
         
         let sdTrack1 = dataService.findTrack(byURL: file1.absoluteString)
         #expect(sdTrack1 == nil || sdTrack1?.isInPlaylist == false, "Removed track should either be deleted or marked not in playlist")
+    }
+
+    @Test("删除后保留空位，追加使用末尾排序号，局部拖动与重开保持顺序")
+    func sparsePlaylistOrder() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let urls = try makeImportFiles(in: directory, names: ["a", "b", "c", "d", "e", "f", "g"])
+        let store = directory.appendingPathComponent("test.store")
+        let data = try createSQLiteTestDataService(at: store)
+        _ = try seedPlaylist(Array(urls.prefix(5)), in: data)
+        let manager = PlaylistManager(dataService: data)
+
+        try manager.removeTrack(at: 0)
+        try manager.removeTrack(at: 1)
+        let result = await manager.addTracks(urls: Array(urls.suffix(2)))
+        #expect(result.firstNewTrackIndex == 3)
+        try manager.moveTrack(from: 0, to: 2)
+
+        let expected = [urls[3], urls[4], urls[1], urls[5], urls[6]]
+        #expect(manager.tracks.map(\.url) == expected)
+        let reopened = try createSQLiteTestDataService(at: store)
+        let stored = try reopened.fetchPlaylistTracks()
+        #expect(stored.map(\.playlistOrder) == [1, 3, 4, 5, 6])
+        #expect(stored.map(\.stableId) == manager.tracks.map(\.id))
+        try PlaylistManager(dataService: reopened).clearAll()
+        #expect(try createSQLiteTestDataService(at: store).playlistTrackCount() == 0)
+    }
+
+    @Test("旧列表仅在首次拖动成功后整理重复或缺失的排序号", arguments: [false, true])
+    func repairLegacyPlaylistOrder(missing: Bool) throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = directory.appendingPathComponent("test.store")
+        let data = try createSQLiteTestDataService(at: store)
+        let orders: [Int?] = [missing ? nil : 7, 7, 12, 14]
+        var ids: [UUID] = []
+        for (index, order) in orders.enumerated() {
+            let track = SDTrack.makeSample(urlString: "file:///legacy/\(index).mp3")
+            track.isInPlaylist = true
+            track.playlistOrder = order
+            data.insert(track)
+            ids.append(track.stableId)
+        }
+        try data.save()
+        if !missing { ids[0...1].sort { $0.uuidString < $1.uuidString } }
+
+        let source = ReopenablePlaylistService(base: try createSQLiteTestDataService(at: store, allowsSave: false))
+        let manager = PlaylistManager(dataService: source)
+        #expect(manager.tracks.map(\.id) == ids)
+        #expect(throws: AppError.self) { try manager.moveTrack(from: 2, to: 3) }
+        #expect(manager.tracks.map(\.id) == ids)
+        source.base = try createSQLiteTestDataService(at: store)
+        #expect(try source.fetchPlaylistTracks().map(\.playlistOrder) == orders)
+        try manager.moveTrack(from: 2, to: 3)
+        ids.swapAt(2, 3)
+        source.base = try createSQLiteTestDataService(at: store)
+        let repaired = try source.fetchPlaylistTracks()
+        #expect(repaired.map(\.stableId) == ids)
+        #expect(repaired.map(\.playlistOrder) == [0, 1, 2, 3])
+
+        try manager.removeTrack(at: 0)
+        try manager.moveTrack(from: 1, to: 0)
+        source.base = try createSQLiteTestDataService(at: store)
+        let moved = try source.fetchPlaylistTracks()
+        #expect(moved.map(\.playlistOrder) == [1, 2, 3])
+        #expect(moved.map(\.stableId) == manager.tracks.map(\.id))
     }
 
     @Test("清空所有曲目")
@@ -639,7 +707,6 @@ extension PlaylistManagerTests {
         #expect(success.existingTrackIndices.isEmpty)
         #expect(manager.tracks.map(\.url) == [urls[0], urls[258]])
         #expect(!manager.isLoading && manager.loadingCount == 0)
-        #expect(failing.fetchCalls == 3)
         #expect(try service.fetchCount(FetchDescriptor<SDTrack>()) == 3)
     }
 
@@ -690,6 +757,12 @@ extension PlaylistManagerTests {
         #expect(!service.modelContext.hasChanges)
         #expect(try service.fetchCount(FetchDescriptor<SDTrack>()) == 2)
     }
+}
+
+@MainActor
+private final class ReopenablePlaylistService: TestDataServiceProxy {
+    var base: DataService
+    init(base: DataService) { self.base = base }
 }
 
 @MainActor
