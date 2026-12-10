@@ -11,7 +11,7 @@ struct StatCard: View {
     @Environment(\.colorScheme) private var colorScheme
 
     let title: String
-    let value: Int
+    let value: Int?
     let icon: String
 
     var body: some View {
@@ -21,7 +21,7 @@ struct StatCard: View {
                 .frame(height: 24)
                 .foregroundColor(.accentColor.opacity(0.7))
 
-            Text(value.formatted())
+            Text(value?.formatted() ?? "—")
                 .font(.system(size: 24, weight: .semibold))
                 .foregroundColor(.primary)
                 .contentTransition(.numericText())

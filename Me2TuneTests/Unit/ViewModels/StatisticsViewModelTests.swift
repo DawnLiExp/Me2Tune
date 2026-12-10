@@ -5,7 +5,8 @@
 //  Unit tests for settings statistics snapshot refresh scheduling.
 //
 
-import Foundation
+import AppKit
+import SwiftUI
 import Testing
 @testable import Me2Tune
 
@@ -41,148 +42,99 @@ struct StatisticsViewModelTests {
 
         await viewModel.refreshPresentationSnapshot()
 
-        #expect(viewModel.totalTracks == 3)
-        #expect(viewModel.totalAlbums == 2)
-        #expect(viewModel.uniqueArtists == 2)
+        #expect(viewModel.overview?.totalTracks == 3)
+        #expect(viewModel.overview?.totalAlbums == 2)
+        #expect(viewModel.overview?.uniqueArtists == 2)
         #expect(viewModel.stats == (statisticsManager.periodData[.weekly] ?? []))
         #expect(statisticsManager.fetchCalls.sorted { $0.rawValue < $1.rawValue } == StatPeriod.allCases.sorted { $0.rawValue < $1.rawValue })
     }
 
-    @Test("loadOverviewIfNeeded 仅首次加载概览")
-    func loadOverviewIfNeededLoadsOnce() async throws {
+    @Test("同一模型重新展示会读取未触发播放的曲库改动，趋势仍使用缓存")
+    func changedLibraryWithoutPlayback() async throws {
         let dataService = try createTestDataService()
-        dataService.insert(SDTrack.makeSample(title: "Track 1", artist: "Artist A", albumTitle: "Album A", urlString: "file:///tmp/overview-track-1.mp3"))
+        let manager = MockStatisticsManager()
+        let model = StatisticsViewModel(readOverview: dataService.fetchLibraryOverview, statisticsManager: manager)
+        #expect(model.overview == nil)
+        await model.refreshPresentationSnapshot()
+        #expect(model.overview?.totalTracks == 0)
+
+        let track = SDTrack.makeSample(title: "New", artist: "A", albumTitle: "Collection", urlString: "file:///tmp/new.mp3")
+        let album = SDAlbum(name: "Collection", folderURLString: nil, displayOrder: 0)
+        dataService.insert(album)
+        dataService.insert(track)
+        dataService.insert(SDAlbumTrackEntry(trackOrder: 0, album: album, track: track))
         try dataService.save()
-
-        let statisticsManager = MockStatisticsManager()
-        let viewModel = StatisticsViewModel(
-            readOverview: dataService.fetchLibraryOverview,
-            statisticsManager: statisticsManager
-        )
-
-        await viewModel.loadOverviewIfNeeded()
-
-        dataService.insert(SDTrack.makeSample(title: "Track 2", artist: "Artist B", albumTitle: "Album B", urlString: "file:///tmp/overview-track-2.mp3"))
-        try dataService.save()
-
-        await viewModel.loadOverviewIfNeeded()
-
-        #expect(viewModel.totalTracks == 1)
-        #expect(statisticsManager.fetchCalls.isEmpty)
+        await model.refreshPresentationSnapshot()
+        #expect(model.overview?.totalTracks == 1)
+        #expect(model.overview?.totalAlbums == 1)
+        #expect(model.overview?.uniqueArtists == 1)
+        #expect(manager.fetchCalls.count == StatPeriod.allCases.count)
     }
 
-    @Test("beginPresentationSession 会按延迟刷新快照")
-    func beginPresentationSessionRunsDelayedSnapshot() async throws {
-        let dataService = try createTestDataService()
-        dataService.insert(SDTrack.makeSample(title: "Track 1", artist: "Artist A", albumTitle: "Album A", urlString: "file:///tmp/scheduled-track-1.mp3"))
-        try dataService.save()
+    @Test("上次概览读取已取消，迟到的结果不会覆盖新数据，趋势无需等待概览")
+    func cancelledOverviewCannotReplaceNewSnapshot() async {
+        let manager = MockStatisticsManager(periodData: [.daily: [DailyStatItem(id: "d", date: Date(), playCount: 7)]])
+        let gate = SuspensionGate()
+        var reads = 0
+        let model = StatisticsViewModel(readOverview: {
+            reads += 1
+            let count = reads
+            if count == 1 { await gate.suspend() }
+            return LibraryOverview(totalTracks: count, totalAlbums: 1, uniqueArtists: 1)
+        }, statisticsManager: manager)
 
-        let statisticsManager = MockStatisticsManager(periodData: [
-            .daily: [DailyStatItem(id: "d", date: Date(), playCount: 7)]
-        ])
-        let viewModel = StatisticsViewModel(
-            readOverview: dataService.fetchLibraryOverview,
-            statisticsManager: statisticsManager
-        )
-
-        viewModel.beginPresentationSession(refreshDelay: .milliseconds(30))
-        try? await Task.sleep(for: .milliseconds(120))
-
-        #expect(viewModel.totalTracks == 1)
-        #expect(viewModel.stats == (statisticsManager.periodData[.daily] ?? []))
-        #expect(statisticsManager.fetchCalls.count == StatPeriod.allCases.count)
+        let old = Task { await model.refreshPresentationSnapshot() }
+        await gate.waitUntilStarted()
+        let deadline = ContinuousClock.now + .seconds(2)
+        while model.isLoading, ContinuousClock.now < deadline {
+            await Task.yield()
+        }
+        #expect(model.overview == nil)
+        #expect(model.stats == (manager.periodData[.daily] ?? []))
+        old.cancel()
+        await model.refreshPresentationSnapshot()
+        gate.finish()
+        await old.value
+        #expect(model.overview?.totalTracks == 2)
+        #expect(manager.fetchCalls.count == StatPeriod.allCases.count)
     }
 
-    @Test("相同统计版本重复打开不会重复刷新")
-    func reopeningWithoutStatisticsChangesSkipsRefresh() async throws {
-        let dataService = try createTestDataService()
-        dataService.insert(SDTrack.makeSample(title: "Track 1", artist: "Artist A", albumTitle: "Album A", urlString: "file:///tmp/reopen-skip-track-1.mp3"))
-        try dataService.save()
-
-        let statisticsManager = MockStatisticsManager(
-            statisticsRevision: 1,
-            periodData: [
-                .daily: [DailyStatItem(id: "d1", date: Date(), playCount: 3)],
-                .weekly: [],
-                .monthly: []
-            ]
-        )
-        let viewModel = StatisticsViewModel(
-            readOverview: dataService.fetchLibraryOverview,
-            statisticsManager: statisticsManager
-        )
-
-        viewModel.beginPresentationSession(refreshDelay: .milliseconds(20))
-        try? await Task.sleep(for: .milliseconds(120))
-        let firstFetchCount = statisticsManager.fetchCalls.count
-
-        viewModel.endPresentationSession()
-        viewModel.beginPresentationSession(refreshDelay: .milliseconds(20))
-        try? await Task.sleep(for: .milliseconds(120))
-
-        #expect(statisticsManager.fetchCalls.count == firstFetchCount)
+    @Test("概览读取失败保留上次快照，不影响播放趋势的版本刷新")
+    func failedReadPreservesCardsAndRefreshesChart() async {
+        let manager = MockStatisticsManager()
+        let model = StatisticsViewModel(readOverview: {
+            if manager.statisticsRevision > 0 { throw CocoaError(.fileReadUnknown) }
+            return LibraryOverview(totalTracks: 2, totalAlbums: 1, uniqueArtists: 1)
+        }, statisticsManager: manager)
+        await model.refreshPresentationSnapshot()
+        manager.statisticsRevision += 1
+        manager.periodData[.daily] = [DailyStatItem(id: "d", date: Date(), playCount: 7)]
+        await model.refreshPresentationSnapshot()
+        #expect(model.overview?.totalTracks == 2)
+        #expect(model.stats == (manager.periodData[.daily] ?? []))
+        #expect(manager.fetchCalls.count == StatPeriod.allCases.count * 2)
     }
 
-    @Test("结束展示会话后不会执行刷新")
-    func endPresentationSessionPreventsExecution() async throws {
-        let dataService = try createTestDataService()
-        dataService.insert(SDTrack.makeSample(title: "Track 1", artist: "Artist A", albumTitle: "Album A", urlString: "file:///tmp/cancel-track-1.mp3"))
-        try dataService.save()
-
-        let statisticsManager = MockStatisticsManager(periodData: [
-            .daily: [DailyStatItem(id: "d", date: Date(), playCount: 7)]
-        ])
-        let viewModel = StatisticsViewModel(
-            readOverview: dataService.fetchLibraryOverview,
-            statisticsManager: statisticsManager
-        )
-
-        viewModel.beginPresentationSession(refreshDelay: .milliseconds(80))
-        viewModel.endPresentationSession()
-        try? await Task.sleep(for: .milliseconds(160))
-
-        #expect(viewModel.totalTracks == 0)
-        #expect(viewModel.stats.isEmpty)
-        #expect(statisticsManager.fetchCalls.isEmpty)
-    }
-
-    @Test("关闭后再次打开会刷新新快照")
-    func reopeningPresentationSessionRefreshesNewSnapshot() async throws {
-        let dataService = try createTestDataService()
-        dataService.insert(SDTrack.makeSample(title: "Track 1", artist: "Artist A", albumTitle: "Album A", urlString: "file:///tmp/reopen-track-1.mp3"))
-        try dataService.save()
-
-        let statisticsManager = MockStatisticsManager(
-            statisticsRevision: 1,
-            periodData: [
-                .daily: [DailyStatItem(id: "d1", date: Date(), playCount: 3)],
-                .weekly: [],
-                .monthly: []
-            ]
-        )
-        let viewModel = StatisticsViewModel(
-            readOverview: dataService.fetchLibraryOverview,
-            statisticsManager: statisticsManager
-        )
-
-        viewModel.beginPresentationSession(refreshDelay: .milliseconds(20))
-        try? await Task.sleep(for: .milliseconds(120))
-
-        #expect(viewModel.stats == (statisticsManager.periodData[.daily] ?? []))
-
-        statisticsManager.periodData = [
-            .daily: [DailyStatItem(id: "d2", date: Date().addingTimeInterval(60), playCount: 8)],
-            .weekly: [],
-            .monthly: []
-        ]
-        statisticsManager.statisticsRevision = 2
-
-        viewModel.endPresentationSession()
-        viewModel.beginPresentationSession(refreshDelay: .milliseconds(20))
-        try? await Task.sleep(for: .milliseconds(120))
-
-        #expect(viewModel.stats == (statisticsManager.periodData[.daily] ?? []))
-        #expect(statisticsManager.fetchCalls.count == StatPeriod.allCases.count * 2)
+    @Test("在功能标签打开设置不读取曲库概览或趋势")
+    func openingSettingsOnFeaturesDoesNotFetch() async throws {
+        var reads = 0
+        let manager = MockStatisticsManager()
+        let model = StatisticsViewModel(readOverview: {
+            reads += 1
+            return LibraryOverview(totalTracks: 1, totalAlbums: 1, uniqueArtists: 1)
+        }, statisticsManager: manager)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 525),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        defer { window.close() }
+        window.contentView = NSHostingView(rootView: SettingsView(statisticsViewModel: model))
+        window.orderBack(nil)
+        window.displayIfNeeded()
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(window.isVisible)
+        #expect(reads == 0)
+        #expect(manager.fetchCalls.isEmpty)
     }
 }
 

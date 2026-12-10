@@ -12,6 +12,33 @@ import Testing
 @MainActor
 @Suite("SettingsWindowPresentationObserver 单元测试")
 struct SettingsWindowPresentationObserverTests {
+    @Test("关闭后复用同一设置窗口仍收到显示回调")
+    func closeAndReuseWindow() async throws {
+        let recorder = PresentationRecorder()
+        let coordinator = SettingsWindowPresentationObserver.Coordinator(
+            onPresented: { recorder.presentedCount += 1 },
+            onDismissed: { recorder.dismissedCount += 1 }
+        )
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 320),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        let observer = SettingsWindowPresentationObserver.ObserverView()
+        observer.coordinator = coordinator
+        window.contentView = observer
+        defer { coordinator.detach(); window.close() }
+
+        window.orderBack(nil)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(recorder.presentedCount == 1)
+        window.close()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(recorder.dismissedCount == 1)
+        window.orderBack(nil)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(recorder.presentedCount == 2)
+    }
+
     @Test("同一窗口再次展示时会重新触发 presented")
     func reopeningSameWindowTriggersPresentedAgain() async {
         let recorder = PresentationRecorder()

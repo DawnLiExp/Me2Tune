@@ -12,7 +12,7 @@ import SwiftUI
 private let logger = Logger.persistence
 
 struct SettingsView: View {
-    @Environment(\.scenePhase) private var scenePhase
+    @State private var isWindowPresented = false
 
     private enum SettingsTab: CaseIterable, Identifiable {
         case features
@@ -105,25 +105,10 @@ struct SettingsView: View {
         .background(Color(NSColor.windowBackgroundColor))
         .background(
             SettingsWindowPresentationObserver(
-                onPresented: {
-                    statisticsViewModel.beginPresentationSession(refreshDelay: .seconds(1))
-                },
-                onDismissed: {
-                    statisticsViewModel.endPresentationSession()
-                }
+                onPresented: { isWindowPresented = true },
+                onDismissed: { isWindowPresented = false }
             )
         )
-        .onChange(of: scenePhase) { _, newPhase in
-            handleScenePhaseChange(newPhase)
-        }
-        .onAppear {
-            if scenePhase == .active {
-                statisticsViewModel.beginPresentationSession(refreshDelay: .seconds(1))
-            }
-        }
-        .onDisappear {
-            statisticsViewModel.endPresentationSession()
-        }
         .alert("language_change_title", isPresented: $showLanguageChangeAlert) {
             Button("restart_now") {
                 if let language = pendingLanguage {
@@ -181,17 +166,6 @@ struct SettingsView: View {
         .background(Color(NSColor.windowBackgroundColor))
     }
 
-    private func handleScenePhaseChange(_ newPhase: ScenePhase) {
-        switch newPhase {
-        case .active:
-            statisticsViewModel.beginPresentationSession(refreshDelay: .seconds(1))
-        case .inactive, .background:
-            statisticsViewModel.endPresentationSession()
-        @unknown default:
-            statisticsViewModel.endPresentationSession()
-        }
-    }
-    
     private func tabButton(_ tab: SettingsTab) -> some View {
         Button {
             if tab != selectedTab, !SettingsTabButtonStyle.isKeyboardActivation {
@@ -223,6 +197,10 @@ struct SettingsView: View {
                     appearanceSettings
                 case .statistics:
                     StatisticsView(viewModel: statisticsViewModel)
+                        .task(id: isWindowPresented) {
+                            guard isWindowPresented else { return }
+                            await statisticsViewModel.refreshPresentationSnapshot()
+                        }
                 case .about:
                     aboutSettings
                 }

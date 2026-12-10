@@ -50,7 +50,6 @@ extension SettingsWindowPresentationObserver {
         private let onDismissed: @MainActor () -> Void
 
         private weak var window: NSWindow?
-        private var closeObserver: NSObjectProtocol?
         private var visibilityObservation: NSKeyValueObservation?
         private var miniaturizedObservation: NSKeyValueObservation?
         private var stateEvaluationTask: Task<Void, Never>?
@@ -70,7 +69,6 @@ extension SettingsWindowPresentationObserver {
                 window = newWindow
                 guard let newWindow else { return }
                 registerStateObservations(for: newWindow)
-                registerCloseObserver(for: newWindow)
             }
 
             scheduleStateEvaluation()
@@ -84,10 +82,6 @@ extension SettingsWindowPresentationObserver {
             miniaturizedObservation?.invalidate()
             visibilityObservation = nil
             miniaturizedObservation = nil
-            if let closeObserver {
-                NotificationCenter.default.removeObserver(closeObserver)
-            }
-            closeObserver = nil
             window = nil
         }
 
@@ -105,18 +99,6 @@ extension SettingsWindowPresentationObserver {
             }
         }
 
-        private func registerCloseObserver(for window: NSWindow) {
-            closeObserver = NotificationCenter.default.addObserver(
-                forName: NSWindow.willCloseNotification,
-                object: window,
-                queue: .main
-            ) { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    self?.detach()
-                }
-            }
-        }
-
         private func scheduleStateEvaluation() {
             stateEvaluationTask?.cancel()
             stateEvaluationTask = Task { @MainActor [weak self] in
@@ -128,20 +110,11 @@ extension SettingsWindowPresentationObserver {
         private func evaluatePresentationState() {
             guard let window else { return }
 
-            if isWindowPresented(window) {
+            if window.isVisible && !window.isMiniaturized {
                 beginPresentationSessionIfNeeded()
-            } else if shouldEndPresentationSession(for: window) {
+            } else {
                 endPresentationSessionIfNeeded()
             }
-        }
-
-        private func isWindowPresented(_ window: NSWindow) -> Bool {
-            guard window.isVisible, !window.isMiniaturized else { return false }
-            return window.isKeyWindow || window.occlusionState.contains(.visible)
-        }
-
-        private func shouldEndPresentationSession(for window: NSWindow) -> Bool {
-            !window.isVisible || window.isMiniaturized
         }
 
         private func beginPresentationSessionIfNeeded() {

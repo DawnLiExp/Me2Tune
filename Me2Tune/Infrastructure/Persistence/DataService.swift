@@ -126,20 +126,8 @@ final class DataService: DataServiceProtocol {
         }
     }
 
-    func fetchLibraryOverview() -> LibraryOverview {
-        let totalTracks = (try? fetchCount(FetchDescriptor<SDTrack>())) ?? 0
-        let totalAlbums = (try? albumCount()) ?? 0
-        var artists = FetchDescriptor<SDTrack>(predicate: #Predicate { $0.artist != nil })
-        artists.propertiesToFetch = [\.artist]
-
-        let uniqueArtists: Int
-        do {
-            uniqueArtists = Set(try modelContext.fetch(artists).compactMap(\.artist)).count
-        } catch {
-            logger.error("Failed to fetch unique artists: \(error)")
-            uniqueArtists = 0
-        }
-        return LibraryOverview(totalTracks: totalTracks, totalAlbums: totalAlbums, uniqueArtists: uniqueArtists)
+    func fetchLibraryOverview() async throws -> LibraryOverview {
+        try await LibrarySnapshotReader.overview(in: modelContainer)
     }
 
     // MARK: - Track Operations

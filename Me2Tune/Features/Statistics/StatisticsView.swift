@@ -47,17 +47,17 @@ struct StatisticsView: View {
             HStack(spacing: 16) {
                 StatCard(
                     title: String(localized: "stat_tracks", defaultValue: "Total Tracks"),
-                    value: viewModel.totalTracks,
+                    value: viewModel.overview?.totalTracks,
                     icon: "music.note"
                 )
                 StatCard(
                     title: String(localized: "stat_albums", defaultValue: "Total Albums"),
-                    value: viewModel.totalAlbums,
+                    value: viewModel.overview?.totalAlbums,
                     icon: "square.stack"
                 )
                 StatCard(
                     title: String(localized: "stat_artists", defaultValue: "Unique Artists"),
-                    value: viewModel.uniqueArtists,
+                    value: viewModel.overview?.uniqueArtists,
                     icon: "person.2"
                 )
             }
