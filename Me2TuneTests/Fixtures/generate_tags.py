@@ -109,3 +109,13 @@ if shutil.which('mac'):
     tags.save(path)
 else:
     print("Skipping monkey.ape (mac encoder not installed)")
+
+# A 24-bit WAVE with ID3v2.3 shares the MP3 fixture's metadata.
+from mutagen.wave import WAVE
+path = root/'pcm.wav'
+subprocess.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','sine=duration=0.2','-c:a','pcm_s24le',
+                '-fflags','+bitexact',str(path)],check=True)
+audio = WAVE(path)
+audio.add_tags()
+audio.tags.update(ID3(root/'id3v3.mp3'))
+audio.save(v2_version=3, v23_sep=None)

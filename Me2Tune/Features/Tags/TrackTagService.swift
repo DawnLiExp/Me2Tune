@@ -35,7 +35,8 @@ nonisolated struct TagPicture: Equatable, Sendable {
 nonisolated struct TagSnapshot: Sendable {
     let url: URL
     let fingerprint: TagFingerprint
-    let writableFormat: Bool
+    let readOnlyReason: String?
+    var writableFormat: Bool { readOnlyReason == nil }
     let fields: [String: [String]]
     let readOnlyFields: Set<String>
     let hasSynchronizedLyrics: Bool
@@ -117,14 +118,14 @@ actor TrackTagService {
         let url = url.resolvingSymlinksInPath()
         let before = try TagFingerprint(url: url)
         let fields: [String: [String]]
-        var writable = false
+        let readOnlyReason: String?
         var readOnlyFields: Set<String> = []
         var pictures: [TagPicture] = []
         var primary: Int?
         let raw = AudioFileSupport.usesTagLib(url) ? try MTTagLibBridge.read(url) : nil
         if let raw, raw["useAudioEngine"] == nil {
             readOnlyFields = Set(raw["readonly"] as? [String] ?? [])
-            writable = raw["writable"] as? Bool == true
+            readOnlyReason = raw["readOnlyReason"] as? String
             fields = raw["fields"] as? [String: [String]] ?? [:]
             pictures = (raw["pictures"] as? [[String: Any]] ?? []).compactMap {
                 guard let data = $0["data"] as? Data, let type = $0["type"] as? Int else { return nil }
@@ -132,6 +133,7 @@ actor TrackTagService {
             }
             if let index = raw["primary"] as? Int, pictures.indices.contains(index) { primary = index }
         } else {
+            readOnlyReason = "tag_read_only_format"
             let metadata = try SFBAudioEngine.AudioFile(readingPropertiesAndMetadataFrom: url).metadata
             let values: [TagField: String?] = [
                 .title: metadata.title, .artist: metadata.artist, .album: metadata.albumTitle,
@@ -148,7 +150,7 @@ actor TrackTagService {
             primary = attached.firstIndex { $0.type == .frontCover } ?? attached.indices.first
         }
         guard before == (try TagFingerprint(url: url)) else { throw TagEditError.conflict }
-        return TagSnapshot(url: url, fingerprint: before, writableFormat: writable, fields: fields,
+        return TagSnapshot(url: url, fingerprint: before, readOnlyReason: readOnlyReason, fields: fields,
                            readOnlyFields: readOnlyFields, hasSynchronizedLyrics: raw?["synchronizedLyrics"] as? Bool == true,
                            pictures: pictures, primaryPicture: primary)
     }

@@ -15,7 +15,9 @@ struct TagEditorView: View {
             } else if model.readState == .idle || model.isReading {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let snapshot = model.snapshot {
-                if !snapshot.writableFormat { Text("tag_read_only_format").foregroundStyle(.secondary) }
+                if let reason = snapshot.readOnlyReason {
+                    Text(LocalizedStringKey(reason)).foregroundStyle(.secondary)
+                }
                 TabView(selection: $selection) {
                     information.tabItem { Text("tag_information") }.tag(0)
                     cover.tabItem { Text("tag_cover") }.tag(1)

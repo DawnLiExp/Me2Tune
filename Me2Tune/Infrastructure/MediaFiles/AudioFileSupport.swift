@@ -10,9 +10,9 @@ import UniformTypeIdentifiers
 
 nonisolated enum AudioFileSupport {
     // The bridge checks the actual file before allowing edits.
-    private static let tagLibExtensions: Set<String> = ["mp3", "flac", "m4a", "ogg", "oga", "opus", "ape"]
+    private static let tagLibExtensions: Set<String> = ["mp3", "flac", "m4a", "ogg", "oga", "opus", "ape", "wav"]
     static let supportedExtensions = tagLibExtensions.union([
-        "aac", "wav", "aiff", "aif", "wv", "tta", "mpc",
+        "aac", "aiff", "aif", "wv", "tta", "mpc",
     ])
 
     // Other apps can register an alternative file type that doesn't conform to public.audio.

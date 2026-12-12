@@ -18,6 +18,8 @@
 #include <taglib/opusfile.h>
 #include <taglib/vorbisfile.h>
 #include <taglib/tfilestream.h>
+#include <taglib/wavfile.h>
+#include <taglib/infotag.h>
 #include <taglib/apefile.h>
 #include <taglib/apetag.h>
 #include <taglib/tpropertymap.h>
@@ -225,11 +227,35 @@ std::unique_ptr<Ogg::File> openOgg(NSURL *url) {
     return file;
 }
 
+NSString *waveReadOnlyReason(RIFF::WAV::File &file) {
+    file.seek(0);
+    const auto header = file.readBlock(12);
+    if (!file.isValid() || header.mid(8, 4) != "WAVE" || !file.audioProperties() ||
+        !file.audioProperties()->sampleRate() || !file.audioProperties()->channels())
+        throw std::runtime_error("Invalid WAVE file");
+    if (!header.startsWith("RIFF") || file.audioProperties()->format() != 1)
+        return @"tag_read_only_wav_format";
+    // TagLib rewrites production chunks even when only ID3 is requested.
+    if (file.hasBEXTData() || file.hasiXMLData()) return @"tag_read_only_wav_metadata";
+    if (file.hasInfoTag()) {
+        auto info = file.InfoTag()->fieldListMap();
+        if (info.size() != 1 || !info.contains("ISFT")) return @"tag_read_only_wav_metadata";
+    }
+    if (file.hasID3v2Tag()) {
+        int version = file.ID3v2Tag()->header()->majorVersion();
+        if (version != 3 && version != 4) return @"tag_read_only_wav_metadata";
+    }
+    return nil;
+}
+
 NSDictionary *readFile(NSURL *url) {
     NSString *ext = url.pathExtension.lowercaseString;
     NSMutableDictionary *fields = [NSMutableDictionary dictionary];
     NSMutableArray *readOnly = [NSMutableArray array];
-    NSArray *pictures = @[], *audio; NSInteger primary = -1; BOOL writable = YES, synchronizedLyrics = NO;
+    NSArray *pictures = @[], *audio;
+    NSInteger primary = -1;
+    BOOL synchronizedLyrics = NO;
+    NSString *readOnlyReason = nil;
     if ([ext isEqual:@"mp3"]) {
         MPEG::File f(url.fileSystemRepresentation);
         if (!f.isValid()) throw std::runtime_error("Invalid MP3");
@@ -238,6 +264,15 @@ NSDictionary *readFile(NSURL *url) {
         synchronizedLyrics = tag && !tag->frameList("SYLT").isEmpty();
         addFallback(fields, f.APETag()); addFallback(fields, f.ID3v1Tag());
         pictures = id3Pictures(tag, &primary); audio = audioProperties(f.audioProperties());
+    } else if ([ext isEqual:@"wav"]) {
+        RIFF::WAV::File f(url.fileSystemRepresentation);
+        readOnlyReason = waveReadOnlyReason(f);
+        auto *tag = f.ID3v2Tag();
+        fields = id3Fields(tag);
+        synchronizedLyrics = tag && !tag->frameList("SYLT").isEmpty();
+        if (f.hasInfoTag()) addFallback(fields, f.InfoTag());
+        pictures = id3Pictures(tag, &primary);
+        audio = audioProperties(f.audioProperties());
     } else if ([ext isEqual:@"ape"]) {
         APE::File f(url.fileSystemRepresentation);
         auto *properties = f.audioProperties();
@@ -259,7 +294,7 @@ NSDictionary *readFile(NSURL *url) {
         pictures = xiphPictures(f.pictureList(), &primary); audio = audioProperties(f.audioProperties());
     } else if (isOggExtension(ext)) {
         auto file = openOgg(url);
-        if (!file) return @{@"useAudioEngine":@YES, @"writable":@NO};
+        if (!file) return @{@"useAudioEngine":@YES, @"readOnlyReason":@"tag_read_only_format"};
         auto *tag = static_cast<Ogg::XiphComment *>(file->tag());
         fields = xiphFields(tag);
         pictures = xiphPictures(tag->pictureList(), &primary);
@@ -268,8 +303,9 @@ NSDictionary *readFile(NSURL *url) {
         MP4::File f(url.fileSystemRepresentation);
         if (!f.isValid()) throw std::runtime_error("Invalid M4A");
         auto *properties = f.audioProperties();
-        writable = properties && !properties->isEncrypted() &&
-            (properties->codec() == MP4::Properties::AAC || properties->codec() == MP4::Properties::ALAC);
+        if (!properties || properties->isEncrypted() ||
+            (properties->codec() != MP4::Properties::AAC && properties->codec() != MP4::Properties::ALAC))
+            readOnlyReason = @"tag_read_only_format";
         auto *tag = f.tag();
         for (NSString *key in mp4Keys()) {
             auto item = tag->item(ts(mp4Keys()[key]));
@@ -290,8 +326,11 @@ NSDictionary *readFile(NSURL *url) {
         pictures = art; primary = art.count ? 0 : -1; audio = audioProperties(f.audioProperties());
     } else throw std::runtime_error("Unsupported tag format");
     if (synchronizedLyrics) [readOnly addObject:@"LYRICS"];
-    return @{@"fields":fields, @"pictures":pictures, @"primary":@(primary), @"audio":audio,
-             @"writable":@(writable), @"readonly":readOnly, @"synchronizedLyrics":@(synchronizedLyrics)};
+    NSMutableDictionary *result = [@{@"fields":fields, @"pictures":pictures, @"primary":@(primary),
+                                      @"audio":audio, @"readonly":readOnly,
+                                      @"synchronizedLyrics":@(synchronizedLyrics)} mutableCopy];
+    if (readOnlyReason) result[@"readOnlyReason"] = readOnlyReason;
+    return result;
 }
 NSString *pairValue(NSDictionary *existing, NSDictionary *patch, NSString *number, NSString *total) {
     NSString *n = patch[number] ?: [existing[number] firstObject] ?: @"";
@@ -351,6 +390,29 @@ String imageMIME(NSData *art) {
     const unsigned char *b = (const unsigned char *)art.bytes;
     return art.length >= 8 && b[0] == 0x89 && b[1] == 0x50 ? "image/png" : "image/jpeg";
 }
+void patchID3Picture(ID3v2::Tag *tag, NSInteger primary, NSData *art) {
+    using Picture = ID3v2::AttachedPictureFrame;
+    Picture *selected = nullptr;
+    NSInteger index = 0;
+    for (auto *frame : tag->frameList("APIC")) {
+        if (auto *picture = dynamic_cast<Picture *>(frame); picture && index++ == primary) {
+            selected = picture;
+            break;
+        }
+    }
+    if (!art) {
+        if (selected) tag->removeFrame(selected);
+        return;
+    }
+    if (!selected) {
+        selected = new Picture;
+        selected->setType(Picture::FrontCover);
+        tag->addFrame(selected);
+    }
+    selected->setPicture(bytes(art));
+    selected->setMimeType(imageMIME(art));
+}
+
 NSSet *patchXiph(Ogg::XiphComment *tag, NSDictionary *before, NSDictionary *patch, NSDictionary *fields) {
     NSMutableSet *allowed = [NSMutableSet setWithArray:patch.allKeys];
     NSMutableDictionary *normalized = [patch mutableCopy];
@@ -448,7 +510,7 @@ void patchAPEPicture(APE::Tag *tag, NSDictionary *snapshot, NSData *art, NSMutab
 
 void writeFile(NSURL *url, NSDictionary *patch, BOOL changeArt, NSData *art) {
     NSDictionary *snapshot = readFile(url);
-    if (![snapshot[@"writable"] boolValue]) throw std::runtime_error("Unsupported audio codec");
+    if (snapshot[@"readOnlyReason"]) throw std::runtime_error("Unsupported audio codec");
     for (NSString *key in patch) if ([snapshot[@"fields"][key] count] > 1 || [snapshot[@"readonly"] containsObject:key]) throw std::runtime_error("Multiple values are read-only");
     if (changeArt && art) {
         CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)art, nullptr);
@@ -466,21 +528,24 @@ void writeFile(NSURL *url, NSDictionary *patch, BOOL changeArt, NSData *art) {
         NSDictionary *before = id3Inventory(tag), *apeBefore = apeInventory(f.APETag());
         patchID3(tag, patch, snapshot[@"fields"]); patchLegacy(f.ID3v1Tag(), patch);
         NSSet *apeAllowed = patchAPE(f.APETag(), patch, false);
-        if (changeArt) {
-            auto list = tag->frameList("APIC");
-            ID3v2::AttachedPictureFrame *selected = nullptr; NSInteger index = 0;
-            for (auto *frame : list) if (auto *p = dynamic_cast<ID3v2::AttachedPictureFrame *>(frame)) { if (index++ == primary) selected = p; }
-            if (!art) { if (selected) tag->removeFrame(selected); }
-            else {
-                if (!selected) { selected = new ID3v2::AttachedPictureFrame; selected->setType(ID3v2::AttachedPictureFrame::FrontCover); tag->addFrame(selected); }
-                selected->setPicture(bytes(art)); selected->setMimeType(imageMIME(art));
-            }
-        }
+        if (changeArt) patchID3Picture(tag, primary, art);
         if (!f.save(MPEG::File::AllTags, File::StripNone, version, File::DoNotDuplicate)) throw std::runtime_error("MP3 write failed");
         owner.reset(); // Close and flush before reopening for independent readback.
         MPEG::File check(url.fileSystemRepresentation);
         checkUnchanged(before, id3Inventory(check.ID3v2Tag()), allowedIDs(patch, changeArt));
         checkUnchanged(apeBefore, apeInventory(check.APETag()), apeAllowed);
+    } else if ([ext isEqual:@"wav"]) {
+        auto file = std::make_unique<RIFF::WAV::File>(url.fileSystemRepresentation);
+        auto *tag = file->ID3v2Tag();
+        NSDictionary *before = id3Inventory(tag);
+        auto version = tag->header()->majorVersion() == 3 ? ID3v2::v3 : ID3v2::v4;
+        patchID3(tag, patch, snapshot[@"fields"]);
+        if (changeArt) patchID3Picture(tag, primary, art);
+        if (!file->save(RIFF::WAV::File::ID3v2, File::StripNone, version))
+            throw std::runtime_error("WAVE write failed");
+        file.reset();
+        RIFF::WAV::File check(url.fileSystemRepresentation);
+        checkUnchanged(before, id3Inventory(check.ID3v2Tag()), allowedIDs(patch, changeArt));
     } else if ([ext isEqual:@"ape"]) {
         auto file = std::make_unique<APE::File>(url.fileSystemRepresentation);
         auto *tag = file->APETag(true);

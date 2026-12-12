@@ -3076,6 +3076,20 @@
         }
       }
     },
+    "tag_read_only_wav_format" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Tags are read-only for this WAV format. Editing requires a standard PCM WAV file." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "此 WAV 的标签仅供查看。编辑功能仅支持普通 PCM WAV。" } }
+      }
+    },
+    "tag_read_only_wav_metadata" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Tags are read-only to preserve this WAV file’s additional metadata." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "此 WAV 含有额外的元数据。为保留这些信息，标签仅供查看。" } }
+      }
+    },
     "tag_read_failed" : {
       "extractionState" : "manual",
       "localizations" : {
