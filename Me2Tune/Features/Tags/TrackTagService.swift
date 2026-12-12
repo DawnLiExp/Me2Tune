@@ -120,8 +120,8 @@ actor TrackTagService {
         var readOnlyFields: Set<String> = []
         var pictures: [TagPicture] = []
         var primary: Int?
-        if AudioFileSupport.usesTagLib(url) {
-            let raw = try MTTagLibBridge.read(url)
+        let raw = AudioFileSupport.usesTagLib(url) ? try MTTagLibBridge.read(url) : nil
+        if let raw, raw["useAudioEngine"] == nil {
             readOnlyFields = Set(raw["readonly"] as? [String] ?? [])
             writable = raw["writable"] as? Bool == true
             fields = raw["fields"] as? [String: [String]] ?? [:]

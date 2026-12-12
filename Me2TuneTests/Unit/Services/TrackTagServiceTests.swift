@@ -4,7 +4,7 @@ import Testing
 
 @Suite("Tag editing file transactions")
 struct TrackTagServiceTests {
-    static let names = ["id3v3.mp3", "id3v4.mp3", "vorbis.flac", "aac.m4a", "alac.m4a"]
+    static let names = ["id3v3.mp3", "id3v4.mp3", "vorbis.flac", "aac.m4a", "alac.m4a", "vorbis.ogg", "opus.opus"]
     static var fixtures: URL {
         URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Fixtures/Tags")
@@ -241,10 +241,65 @@ struct TrackTagServiceTests {
         #expect(before == after)
         let probe = try command("ffprobe", ["-v","error","-show_format","-show_streams","-of","json",url.path])
         let json = try #require(try JSONSerialization.jsonObject(with: probe) as? [String: Any])
-        let format = try #require(json["format"] as? [String: Any])
-        let tags = try #require(format["tags"] as? [String: String])
+        let format = json["format"] as? [String: Any]
+        let streams = json["streams"] as? [[String: Any]]
+        let audio = streams?.first { $0["codec_type"] as? String == "audio" }
+        let tags = try #require((format?["tags"] ?? audio?["tags"]) as? [String: String])
         #expect(tags.first { $0.key.lowercased() == "title" }?.value == "交叉验证")
+        if name == "vorbis.ogg" || name == "opus.opus" {
+            let gain = name == "opus.opus" ? "R128_TRACK_GAIN" : "REPLAYGAIN_TRACK_GAIN"
+            #expect(tags[gain] == (name == "opus.opus" ? "-573" : "-3.0 dB"))
+            #expect(tags["CUSTOM_KEEP"] == "untouched")
+        }
         try await service.finishSave(receipt: receipt)
+    }
+
+    @Test("Ogg tag editing follows the stream codec", arguments: ["opus.opus", "vorbis.ogg"])
+    func oggContainer(_ name: String) async throws {
+        let (original, service) = try setup(name)
+        defer { try? FileManager.default.removeItem(at: original.deletingLastPathComponent()) }
+        let url = original.deletingPathExtension().appendingPathExtension(name == "opus.opus" ? "ogg" : "oga")
+        try FileManager.default.moveItem(at: original, to: url)
+        let baseline = try await service.read(url: url)
+        let receipt = try await service.save(trackID: UUID(), baseline: baseline,
+                                             patch: TagPatch(fields: ["LYRICS": "新歌词"]))
+        let playback = await FileMetadataReader().metadata(for: url, includingArtworkData: true)
+        #expect(playback?.lyricsText == "新歌词")
+        #expect(playback?.artworkData == baseline.artwork)
+        let codec = await TrackImportReader.read(url).format.codec
+        #expect(codec == (name == "opus.opus" ? "Ogg Opus" : "Ogg Vorbis"))
+        try await service.finishSave(receipt: receipt)
+    }
+
+    @Test("Ogg FLAC remains readable without enabling Vorbis or Opus writes")
+    func oggFLACReadOnly() async throws {
+        let (url, service) = try setup("flac.oga")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let snapshot = try await service.read(url: url)
+        #expect(snapshot.text(.title) == "Ogg FLAC")
+        #expect(!snapshot.writableFormat)
+        await #expect(throws: TagEditError.unsupported) { try await service.preflight(baseline: snapshot) }
+    }
+
+    @Test("Ogg covers can be removed down to zero and added again", arguments: ["vorbis.ogg", "opus.opus"])
+    func removeAndRestoreOggPictures(_ name: String) async throws {
+        let (url, service) = try setup(name)
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        var snapshot = try await service.read(url: url)
+        let cover = try #require(snapshot.artwork)
+        for count in [1, 0] {
+            let saved = try await service.save(trackID: UUID(), baseline: snapshot,
+                                               patch: TagPatch(artworkChanged: true))
+            snapshot = try await service.read(url: url)
+            #expect(snapshot.pictures.count == count)
+            try await service.finishSave(receipt: saved)
+        }
+        let saved = try await service.save(trackID: UUID(), baseline: snapshot,
+                                           patch: TagPatch(artworkChanged: true, artwork: cover))
+        let restored = try await service.read(url: url)
+        #expect(restored.artwork == cover)
+        #expect(restored.pictures.map(\.type) == [3])
+        try await service.finishSave(receipt: saved)
     }
 
     private func command(_ name: String, _ arguments: [String]) throws -> Data {

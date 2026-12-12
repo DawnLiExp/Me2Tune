@@ -15,6 +15,9 @@
 #include <taglib/synchronizedlyricsframe.h>
 #include <taglib/attachedpictureframe.h>
 #include <taglib/xiphcomment.h>
+#include <taglib/opusfile.h>
+#include <taglib/vorbisfile.h>
+#include <taglib/tfilestream.h>
 #include <taglib/apetag.h>
 #include <taglib/tpropertymap.h>
 #include <stdexcept>
@@ -139,15 +142,49 @@ NSArray *id3Pictures(ID3v2::Tag *tag, NSInteger *primary) {
     }
     return pictures;
 }
-NSArray *flacPictures(FLAC::File &file, NSInteger *primary) {
+NSArray *xiphPictures(const List<FLAC::Picture *> &list, NSInteger *primary) {
     NSMutableArray *pictures = [NSMutableArray array]; *primary = -1;
-    for (auto *p : file.pictureList()) {
+    for (auto *p : list) {
         if (*primary < 0 || (p->type() == FLAC::Picture::FrontCover &&
             [pictures[*primary][@"type"] integerValue] != 3)) *primary = pictures.count;
         [pictures addObject:@{@"data":data(p->data()), @"type":@(p->type())}];
     }
     return pictures;
 }
+NSDictionary *xiphAliases() {
+    return @{@"COMMENT":@"DESCRIPTION", @"TRACKTOTAL":@"TOTALTRACKS", @"DISCTOTAL":@"TOTALDISCS"};
+}
+
+NSMutableDictionary *xiphFields(Ogg::XiphComment *tag) {
+    NSDictionary *raw = xiphInventory(tag);
+    NSMutableDictionary *fields = [NSMutableDictionary dictionary];
+    for (NSString *key in frameIDs()) if (raw[key]) fields[key] = raw[key];
+    NSDictionary *aliases = xiphAliases();
+    for (NSString *key in aliases) {
+        NSArray *other = raw[aliases[key]];
+        if (other) fields[key] = fields[key] ? [fields[key] arrayByAddingObjectsFromArray:other] : other;
+    }
+    splitPair(fields, @"TRACKNUMBER", @"TRACKTOTAL");
+    splitPair(fields, @"DISCNUMBER", @"DISCTOTAL");
+    return fields;
+}
+
+bool isOggExtension(NSString *ext) {
+    return [ext isEqual:@"ogg"] || [ext isEqual:@"oga"] || [ext isEqual:@"opus"];
+}
+
+std::unique_ptr<Ogg::File> openOgg(NSURL *url) {
+    FileStream input(url.fileSystemRepresentation, true);
+    if (!input.isOpen()) throw std::runtime_error("Cannot open Ogg file");
+    std::unique_ptr<Ogg::File> file;
+    if (Ogg::Opus::File::isSupported(&input))
+        file = std::make_unique<Ogg::Opus::File>(url.fileSystemRepresentation);
+    else if (Ogg::Vorbis::File::isSupported(&input))
+        file = std::make_unique<Ogg::Vorbis::File>(url.fileSystemRepresentation);
+    if (file && (!file->isValid() || !file->tag())) throw std::runtime_error("Invalid Ogg file");
+    return file;
+}
+
 NSDictionary *readFile(NSURL *url) {
     NSString *ext = url.pathExtension.lowercaseString;
     NSMutableDictionary *fields = [NSMutableDictionary dictionary];
@@ -164,17 +201,19 @@ NSDictionary *readFile(NSURL *url) {
     } else if ([ext isEqual:@"flac"]) {
         FLAC::File f(url.fileSystemRepresentation);
         if (!f.isValid()) throw std::runtime_error("Invalid FLAC");
-        NSDictionary *raw = xiphInventory(f.xiphComment());
-        for (NSString *key in frameIDs()) if (raw[key]) fields[key] = raw[key];
-        for (NSArray *pair in @[@[@"COMMENT", @"DESCRIPTION"], @[@"TRACKTOTAL", @"TOTALTRACKS"], @[@"DISCTOTAL", @"TOTALDISCS"]]) {
-            if (raw[pair[1]]) fields[pair[0]] = fields[pair[0]] ? [fields[pair[0]] arrayByAddingObjectsFromArray:raw[pair[1]]] : raw[pair[1]];
-        }
-        splitPair(fields, @"TRACKNUMBER", @"TRACKTOTAL"); splitPair(fields, @"DISCNUMBER", @"DISCTOTAL");
+        fields = xiphFields(f.xiphComment());
         NSDictionary *fallback = id3Fields(f.ID3v2Tag());
         if (f.ID3v2Tag() && !f.ID3v2Tag()->frameList("SYLT").isEmpty()) [readOnly addObject:@"LYRICS"];
         for (NSString *key in fallback) if (!fields[key]) fields[key] = fallback[key];
         addFallback(fields, f.ID3v1Tag());
-        pictures = flacPictures(f, &primary); audio = audioProperties(f.audioProperties());
+        pictures = xiphPictures(f.pictureList(), &primary); audio = audioProperties(f.audioProperties());
+    } else if (isOggExtension(ext)) {
+        auto file = openOgg(url);
+        if (!file) return @{@"useAudioEngine":@YES, @"writable":@NO};
+        auto *tag = static_cast<Ogg::XiphComment *>(file->tag());
+        fields = xiphFields(tag);
+        pictures = xiphPictures(tag->pictureList(), &primary);
+        audio = audioProperties(file->audioProperties());
     } else if ([ext isEqual:@"m4a"]) {
         MP4::File f(url.fileSystemRepresentation);
         if (!f.isValid()) throw std::runtime_error("Invalid M4A");
@@ -260,6 +299,43 @@ String imageMIME(NSData *art) {
     const unsigned char *b = (const unsigned char *)art.bytes;
     return art.length >= 8 && b[0] == 0x89 && b[1] == 0x50 ? "image/png" : "image/jpeg";
 }
+NSSet *patchXiph(Ogg::XiphComment *tag, NSDictionary *before, NSDictionary *patch, NSDictionary *fields) {
+    NSMutableSet *allowed = [NSMutableSet setWithArray:patch.allKeys];
+    NSMutableDictionary *normalized = [patch mutableCopy];
+    for (NSArray *pair in @[@[@"TRACKNUMBER", @"TRACKTOTAL"], @[@"DISCNUMBER", @"DISCTOTAL"]]) {
+        NSArray *values = before[pair[0]];
+        if ((patch[pair[0]] || patch[pair[1]]) && values.count == 1 && [values[0] containsString:@"/"]) {
+            for (NSString *key in pair) {
+                if (!normalized[key]) normalized[key] = [fields[key] firstObject] ?: @"";
+                [allowed addObject:key];
+            }
+        }
+    }
+    NSDictionary *aliases = xiphAliases();
+    for (NSString *key in normalized) {
+        tag->removeFields(ts(key)); if ([normalized[key] length]) tag->addField(ts(key), ts(normalized[key]));
+        if (NSString *alias = aliases[key]) { [allowed addObject:alias]; tag->removeFields(ts(alias)); }
+    }
+    return allowed;
+}
+
+// FLAC stores pictures on the file, Ogg stores them on its Xiph comment.
+template<class PictureOwner>
+void patchXiphPicture(PictureOwner &f, NSInteger primary, NSData *art) {
+    // Drop the shared list before mutating it. XiphComment's list owns the pictures.
+    auto *selected = primary >= 0 ? f.pictureList()[static_cast<unsigned int>(primary)] : nullptr;
+    if (!art) { if (selected) f.removePicture(selected); }
+    else {
+        if (!selected) { selected = new FLAC::Picture; selected->setType(FLAC::Picture::FrontCover); f.addPicture(selected); }
+        selected->setData(bytes(art)); selected->setMimeType(imageMIME(art));
+        CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)art, nullptr);
+        NSDictionary *props = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(source, 0, nullptr)); CFRelease(source);
+        selected->setWidth([props[(__bridge NSString *)kCGImagePropertyPixelWidth] intValue]);
+        selected->setHeight([props[(__bridge NSString *)kCGImagePropertyPixelHeight] intValue]);
+        selected->setColorDepth(0); selected->setNumColors(0);
+    }
+}
+
 void writeFile(NSURL *url, NSDictionary *patch, BOOL changeArt, NSData *art) {
     NSDictionary *snapshot = readFile(url);
     if (![snapshot[@"writable"] boolValue]) throw std::runtime_error("Unsupported audio codec");
@@ -321,42 +397,27 @@ void writeFile(NSURL *url, NSDictionary *patch, BOOL changeArt, NSData *art) {
     } else if ([ext isEqual:@"flac"]) {
         auto owner = std::make_unique<FLAC::File>(url.fileSystemRepresentation); auto &f = *owner; auto *tag = f.xiphComment(true);
         NSDictionary *before = xiphInventory(tag), *id3Before = id3Inventory(f.ID3v2Tag());
-        NSMutableSet *allowed = [NSMutableSet setWithArray:patch.allKeys];
-        NSMutableDictionary *normalized = [patch mutableCopy];
-        for (NSArray *pair in @[@[@"TRACKNUMBER", @"TRACKTOTAL"], @[@"DISCNUMBER", @"DISCTOTAL"]]) {
-            NSArray *values = before[pair[0]];
-            if ((patch[pair[0]] || patch[pair[1]]) && values.count == 1 && [values[0] containsString:@"/"]) {
-                for (NSString *key in pair) {
-                    if (!normalized[key]) normalized[key] = [snapshot[@"fields"][key] firstObject] ?: @"";
-                    [allowed addObject:key];
-                }
-            }
-        }
-        for (NSString *key in normalized) {
-            tag->removeFields(ts(key)); if ([normalized[key] length]) tag->addField(ts(key), ts(normalized[key]));
-            NSDictionary *aliases = @{@"COMMENT":@"DESCRIPTION", @"TRACKTOTAL":@"TOTALTRACKS", @"DISCTOTAL":@"TOTALDISCS"};
-            if (NSString *alias = aliases[key]) { [allowed addObject:alias]; tag->removeFields(ts(alias)); }
-        }
+        NSSet *allowed = patchXiph(tag, before, patch, snapshot[@"fields"]);
         if (f.ID3v2Tag()) patchID3(f.ID3v2Tag(), patch, snapshot[@"fields"]);
         patchLegacy(f.ID3v1Tag(), patch);
-        if (changeArt) {
-            auto list = f.pictureList(); FLAC::Picture *selected = primary >= 0 ? list[(unsigned int)primary] : nullptr;
-            if (!art) { if (selected) f.removePicture(selected); }
-            else {
-                if (!selected) { selected = new FLAC::Picture; selected->setType(FLAC::Picture::FrontCover); f.addPicture(selected); }
-                selected->setData(bytes(art)); selected->setMimeType(imageMIME(art));
-                CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)art, nullptr);
-                NSDictionary *props = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(source, 0, nullptr)); CFRelease(source);
-                selected->setWidth([props[(__bridge NSString *)kCGImagePropertyPixelWidth] intValue]);
-                selected->setHeight([props[(__bridge NSString *)kCGImagePropertyPixelHeight] intValue]);
-                selected->setColorDepth(0); selected->setNumColors(0);
-            }
-        }
+        if (changeArt) patchXiphPicture(f, primary, art);
         if (!f.save()) throw std::runtime_error("FLAC write failed");
         owner.reset();
         FLAC::File check(url.fileSystemRepresentation);
         checkUnchanged(before, xiphInventory(check.xiphComment()), allowed);
         checkUnchanged(id3Before, id3Inventory(check.ID3v2Tag()), allowedIDs(patch, NO));
+    } else if (isOggExtension(ext)) {
+        auto file = openOgg(url);
+        if (!file) throw std::runtime_error("Unsupported Ogg codec");
+        auto *tag = static_cast<Ogg::XiphComment *>(file->tag());
+        NSDictionary *before = xiphInventory(tag);
+        NSSet *allowed = patchXiph(tag, before, patch, snapshot[@"fields"]);
+        if (changeArt) patchXiphPicture(*tag, primary, art);
+        if (!file->save()) throw std::runtime_error("Ogg write failed");
+        file.reset();
+        auto check = openOgg(url);
+        if (!check) throw std::runtime_error("Ogg verification failed");
+        checkUnchanged(before, xiphInventory(static_cast<Ogg::XiphComment *>(check->tag())), allowed);
     } else if ([ext isEqual:@"m4a"]) {
         auto owner = std::make_unique<MP4::File>(url.fileSystemRepresentation); auto &f = *owner; auto *tag = f.tag(); auto before = tag->itemMap();
         NSMutableSet *allowed = [NSMutableSet set];

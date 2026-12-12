@@ -1,4 +1,4 @@
-"""Regenerate synthetic 0.2-second fixtures. Requires ffmpeg and mutagen; tests don't."""
+"""Regenerate short synthetic fixtures. Requires ffmpeg and mutagen; tests don't."""
 from pathlib import Path
 import struct, zlib, subprocess
 from mutagen.id3 import ID3, TIT2, TPE1, TALB, TXXX, USLT, APIC, TRCK, COMM, TPE2, TCOM, TCON, TDRC, TPOS
@@ -85,3 +85,5 @@ for filename, codec, reader in [('vorbis.ogg', 'vorbis', OggVorbis), ('opus.opus
         pictures.append(base64.b64encode(pic.write()).decode('ascii'))
     audio['METADATA_BLOCK_PICTURE'] = pictures
     audio.save()
+subprocess.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','sine=duration=0.25','-metadata','title=Ogg FLAC',
+                '-c:a','flac','-fflags','+bitexact','-f','ogg',str(root/'flac.oga')],check=True)
