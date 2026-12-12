@@ -38,6 +38,7 @@ nonisolated struct TagSnapshot: Sendable {
     let writableFormat: Bool
     let fields: [String: [String]]
     let readOnlyFields: Set<String>
+    let hasSynchronizedLyrics: Bool
     let pictures: [TagPicture]
     let primaryPicture: Int?
 
@@ -147,7 +148,9 @@ actor TrackTagService {
             primary = attached.firstIndex { $0.type == .frontCover } ?? attached.indices.first
         }
         guard before == (try TagFingerprint(url: url)) else { throw TagEditError.conflict }
-        return TagSnapshot(url: url, fingerprint: before, writableFormat: writable, fields: fields, readOnlyFields: readOnlyFields, pictures: pictures, primaryPicture: primary)
+        return TagSnapshot(url: url, fingerprint: before, writableFormat: writable, fields: fields,
+                           readOnlyFields: readOnlyFields, hasSynchronizedLyrics: raw?["synchronizedLyrics"] as? Bool == true,
+                           pictures: pictures, primaryPicture: primary)
     }
 
     func preflight(baseline: TagSnapshot) throws {

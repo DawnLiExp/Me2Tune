@@ -18,6 +18,7 @@
 #include <taglib/opusfile.h>
 #include <taglib/vorbisfile.h>
 #include <taglib/tfilestream.h>
+#include <taglib/apefile.h>
 #include <taglib/apetag.h>
 #include <taglib/tpropertymap.h>
 #include <stdexcept>
@@ -116,6 +117,45 @@ NSDictionary *apeInventory(APE::Tag *tag) {
     if (tag) for (const auto &entry : tag->itemListMap()) result[ns(entry.first).uppercaseString] = data(entry.second.render());
     return result;
 }
+NSDictionary *apeAliases() {
+    return @{@"TRACK":@"TRACKNUMBER", @"DISC":@"DISCNUMBER", @"YEAR":@"DATE",
+             @"ALBUM ARTIST":@"ALBUMARTIST", @"TOTALTRACKS":@"TRACKTOTAL",
+             @"TOTALDISCS":@"DISCTOTAL", @"DESCRIPTION":@"COMMENT"};
+}
+
+NSMutableDictionary *apeFields(APE::Tag *tag, NSMutableArray *readOnly) {
+    NSMutableDictionary *fields = [NSMutableDictionary dictionary];
+    if (!tag) return fields;
+    NSDictionary *aliases = apeAliases(), *known = frameIDs();
+    for (const auto &[key, item] : tag->itemListMap()) {
+        NSString *name = ns(key).uppercaseString;
+        NSString *field = aliases[name] ?: name;
+        if (!known[field]) continue;
+        if (item.isReadOnly() || item.type() != APE::Item::Text) [readOnly addObject:field];
+        if (item.type() != APE::Item::Text) continue;
+        NSArray *values = strings(item.values());
+        fields[field] = fields[field] ? [fields[field] arrayByAddingObjectsFromArray:values] : values;
+    }
+    splitPair(fields, @"TRACKNUMBER", @"TRACKTOTAL");
+    splitPair(fields, @"DISCNUMBER", @"DISCTOTAL");
+    return fields;
+}
+
+NSArray *apePictures(APE::Tag *tag) {
+    NSMutableArray *pictures = [NSMutableArray array];
+    if (!tag) return pictures;
+    const auto &items = tag->itemListMap();
+    for (auto key : {"COVER ART (FRONT)", "COVER ART (BACK)"}) {
+        if (!items.contains(key)) continue;
+        const auto payload = items[key].binaryData();
+        const auto separator = payload.find('\0');
+        if (separator < 0 || static_cast<unsigned int>(separator + 1) >= payload.size()) continue;
+        const auto type = String(key) == "COVER ART (FRONT)" ? 3 : 4;
+        [pictures addObject:@{@"type":@(type), @"data":data(payload.mid(static_cast<unsigned int>(separator + 1)))}];
+    }
+    return pictures;
+}
+
 NSDictionary *xiphInventory(Ogg::XiphComment *tag) {
     NSMutableDictionary *result = [NSMutableDictionary dictionary];
     if (tag) for (const auto &entry : tag->fieldListMap()) result[ns(entry.first)] = strings(entry.second);
@@ -189,21 +229,31 @@ NSDictionary *readFile(NSURL *url) {
     NSString *ext = url.pathExtension.lowercaseString;
     NSMutableDictionary *fields = [NSMutableDictionary dictionary];
     NSMutableArray *readOnly = [NSMutableArray array];
-    NSArray *pictures = @[], *audio; NSInteger primary = -1; BOOL writable = YES;
+    NSArray *pictures = @[], *audio; NSInteger primary = -1; BOOL writable = YES, synchronizedLyrics = NO;
     if ([ext isEqual:@"mp3"]) {
         MPEG::File f(url.fileSystemRepresentation);
         if (!f.isValid()) throw std::runtime_error("Invalid MP3");
         auto *tag = f.ID3v2Tag();
         fields = id3Fields(tag);
-        if (tag && !tag->frameList("SYLT").isEmpty()) [readOnly addObject:@"LYRICS"];
+        synchronizedLyrics = tag && !tag->frameList("SYLT").isEmpty();
         addFallback(fields, f.APETag()); addFallback(fields, f.ID3v1Tag());
         pictures = id3Pictures(tag, &primary); audio = audioProperties(f.audioProperties());
+    } else if ([ext isEqual:@"ape"]) {
+        APE::File f(url.fileSystemRepresentation);
+        auto *properties = f.audioProperties();
+        if (!f.isValid() || !properties || !properties->sampleRate() || !properties->channels())
+            throw std::runtime_error("Invalid Monkey's Audio file");
+        fields = apeFields(f.APETag(), readOnly);
+        addFallback(fields, f.ID3v1Tag());
+        pictures = apePictures(f.APETag());
+        if (pictures.count) primary = 0;
+        audio = audioProperties(properties);
     } else if ([ext isEqual:@"flac"]) {
         FLAC::File f(url.fileSystemRepresentation);
         if (!f.isValid()) throw std::runtime_error("Invalid FLAC");
         fields = xiphFields(f.xiphComment());
         NSDictionary *fallback = id3Fields(f.ID3v2Tag());
-        if (f.ID3v2Tag() && !f.ID3v2Tag()->frameList("SYLT").isEmpty()) [readOnly addObject:@"LYRICS"];
+        synchronizedLyrics = f.ID3v2Tag() && !f.ID3v2Tag()->frameList("SYLT").isEmpty();
         for (NSString *key in fallback) if (!fields[key]) fields[key] = fallback[key];
         addFallback(fields, f.ID3v1Tag());
         pictures = xiphPictures(f.pictureList(), &primary); audio = audioProperties(f.audioProperties());
@@ -239,7 +289,9 @@ NSDictionary *readFile(NSURL *url) {
         for (const auto &p : tag->item("covr").toCoverArtList()) [art addObject:@{@"data":data(p.data()), @"type":@0}];
         pictures = art; primary = art.count ? 0 : -1; audio = audioProperties(f.audioProperties());
     } else throw std::runtime_error("Unsupported tag format");
-    return @{@"fields":fields, @"pictures":pictures, @"primary":@(primary), @"audio":audio, @"writable":@(writable), @"readonly":readOnly};
+    if (synchronizedLyrics) [readOnly addObject:@"LYRICS"];
+    return @{@"fields":fields, @"pictures":pictures, @"primary":@(primary), @"audio":audio,
+             @"writable":@(writable), @"readonly":readOnly, @"synchronizedLyrics":@(synchronizedLyrics)};
 }
 NSString *pairValue(NSDictionary *existing, NSDictionary *patch, NSString *number, NSString *total) {
     NSString *n = patch[number] ?: [existing[number] firstObject] ?: @"";
@@ -336,6 +388,64 @@ void patchXiphPicture(PictureOwner &f, NSInteger primary, NSData *art) {
     }
 }
 
+// MP3 updates only existing APE items. Monkey's Audio also needs new fields.
+NSMutableSet *patchAPE(APE::Tag *tag, NSDictionary *patch, bool createMissing) {
+    NSMutableSet *allowed = [NSMutableSet set];
+    if (!tag) return allowed;
+    NSMutableSet *missing = [NSMutableSet setWithArray:patch.allKeys];
+    NSDictionary *aliases = apeAliases();
+    const auto items = tag->itemListMap();
+    for (const auto &[key, item] : items) {
+        NSString *name = ns(key).uppercaseString;
+        NSString *field = aliases[name] ?: name;
+        NSString *value = patch[field];
+        NSString *total = [field isEqual:@"TRACKNUMBER"] ? @"TRACKTOTAL" :
+                          [field isEqual:@"DISCNUMBER"] ? @"DISCTOTAL" : nil;
+        if (total && (value || patch[total])) {
+            NSArray *parts = [ns(item.toString()) componentsSeparatedByString:@"/"];
+            if (parts.count == 2) {
+                value = pairValue(@{field:@[parts[0]], total:@[parts[1]]}, patch, field, total);
+                [missing removeObject:total];
+            }
+        }
+        if (!value) continue;
+        if (item.isReadOnly() || item.type() != APE::Item::Text || item.values().size() > 1)
+            throw std::runtime_error("Protected APE field");
+        [allowed addObject:name];
+        [missing removeObject:field];
+        tag->addValue(item.key(), ts(value));
+    }
+    if (createMissing) {
+        NSDictionary *names = @{@"TRACKNUMBER":@"Track", @"DISCNUMBER":@"Disc",
+                                @"DATE":@"Year", @"ALBUMARTIST":@"Album Artist"};
+        for (NSString *field in missing) {
+            NSString *key = names[field] ?: field;
+            tag->addValue(ts(key), ts(patch[field]));
+            [allowed addObject:key.uppercaseString];
+        }
+    }
+    return allowed;
+}
+
+void patchAPEPicture(APE::Tag *tag, NSDictionary *snapshot, NSData *art, NSMutableSet *allowed) {
+    NSInteger index = [snapshot[@"primary"] integerValue];
+    bool back = index >= 0 && [snapshot[@"pictures"][index][@"type"] intValue] == 4;
+    NSString *name = back ? @"Cover Art (Back)" : @"Cover Art (Front)";
+    auto key = ts(name.uppercaseString);
+    const auto &items = tag->itemListMap();
+    if (items.contains(key) && (items[key].isReadOnly() || items[key].type() != APE::Item::Binary))
+        throw std::runtime_error("Protected APE picture");
+    [allowed addObject:name.uppercaseString];
+    if (!art) {
+        tag->removeItem(key);
+        return;
+    }
+    // APEv2 binary cover items prefix the image with a null-terminated filename.
+    ByteVector filename(back ? "back" : "cover");
+    filename.append(imageMIME(art) == "image/png" ? ".png" : ".jpg");
+    tag->setData(ts(name), filename.append('\0').append(bytes(art)));
+}
+
 void writeFile(NSURL *url, NSDictionary *patch, BOOL changeArt, NSData *art) {
     NSDictionary *snapshot = readFile(url);
     if (![snapshot[@"writable"] boolValue]) throw std::runtime_error("Unsupported audio codec");
@@ -355,30 +465,7 @@ void writeFile(NSURL *url, NSDictionary *patch, BOOL changeArt, NSData *art) {
         auto version = tag->header()->majorVersion() == 3 ? ID3v2::v3 : ID3v2::v4;
         NSDictionary *before = id3Inventory(tag), *apeBefore = apeInventory(f.APETag());
         patchID3(tag, patch, snapshot[@"fields"]); patchLegacy(f.ID3v1Tag(), patch);
-        NSMutableSet *apeAllowed = [NSMutableSet set];
-        if (auto *ape = f.APETag()) {
-            auto items = ape->itemListMap();
-            for (const auto &entry : items) {
-                NSString *key = ns(entry.first).uppercaseString;
-                NSDictionary *aliases = @{@"TRACK":@"TRACKNUMBER", @"DISC":@"DISCNUMBER", @"YEAR":@"DATE", @"ALBUM ARTIST":@"ALBUMARTIST", @"TOTALTRACKS":@"TRACKTOTAL", @"TOTALDISCS":@"DISCTOTAL"};
-                NSString *field = aliases[key] ?: key;
-                NSString *value = patch[field];
-                NSString *total = [field isEqual:@"TRACKNUMBER"] ? @"TRACKTOTAL" : ([field isEqual:@"DISCNUMBER"] ? @"DISCTOTAL" : nil);
-                if (total && (value || patch[total])) {
-                    NSArray *parts = [ns(entry.second.toString()) componentsSeparatedByString:@"/"];
-                    NSDictionary *old = @{field:@[parts.firstObject ?: @""], total:parts.count > 1 ? @[parts[1]] : @[]};
-                    value = pairValue(old, patch, field, total);
-                }
-                if (!value) continue;
-                [apeAllowed addObject:key];
-                auto item = entry.second;
-                ape->removeItem(entry.first);
-                if (value.length) {
-                    item.setValue(ts(value));
-                    ape->setItem(entry.first, item);
-                }
-            }
-        }
+        NSSet *apeAllowed = patchAPE(f.APETag(), patch, false);
         if (changeArt) {
             auto list = tag->frameList("APIC");
             ID3v2::AttachedPictureFrame *selected = nullptr; NSInteger index = 0;
@@ -394,6 +481,17 @@ void writeFile(NSURL *url, NSDictionary *patch, BOOL changeArt, NSData *art) {
         MPEG::File check(url.fileSystemRepresentation);
         checkUnchanged(before, id3Inventory(check.ID3v2Tag()), allowedIDs(patch, changeArt));
         checkUnchanged(apeBefore, apeInventory(check.APETag()), apeAllowed);
+    } else if ([ext isEqual:@"ape"]) {
+        auto file = std::make_unique<APE::File>(url.fileSystemRepresentation);
+        auto *tag = file->APETag(true);
+        NSDictionary *before = apeInventory(tag);
+        NSMutableSet *allowed = patchAPE(tag, patch, true);
+        patchLegacy(file->ID3v1Tag(), patch);
+        if (changeArt) patchAPEPicture(tag, snapshot, art, allowed);
+        if (!file->save()) throw std::runtime_error("APE write failed");
+        file.reset();
+        APE::File check(url.fileSystemRepresentation);
+        checkUnchanged(before, apeInventory(check.APETag()), allowed);
     } else if ([ext isEqual:@"flac"]) {
         auto owner = std::make_unique<FLAC::File>(url.fileSystemRepresentation); auto &f = *owner; auto *tag = f.xiphComment(true);
         NSDictionary *before = xiphInventory(tag), *id3Before = id3Inventory(f.ID3v2Tag());

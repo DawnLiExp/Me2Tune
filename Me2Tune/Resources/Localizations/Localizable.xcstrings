@@ -3037,7 +3037,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此字段包含多个值，首版仅供查看。"
+            "value" : "此字段包含多个值，仅供查看。"
           }
         }
       }
@@ -3048,13 +3048,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This file has multiple lyric entries and is read-only."
+            "value" : "Multiple lyrics are embedded. Lyrics are read-only."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "文件包含多组歌词，首版仅供查看。"
+            "value" : "文件包含多组歌词，歌词仅供查看。"
           }
         }
       }

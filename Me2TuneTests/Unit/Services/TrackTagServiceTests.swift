@@ -4,7 +4,8 @@ import Testing
 
 @Suite("Tag editing file transactions")
 struct TrackTagServiceTests {
-    static let names = ["id3v3.mp3", "id3v4.mp3", "vorbis.flac", "aac.m4a", "alac.m4a", "vorbis.ogg", "opus.opus"]
+    static let names = ["id3v3.mp3", "id3v4.mp3", "vorbis.flac", "aac.m4a", "alac.m4a",
+                        "vorbis.ogg", "opus.opus", "monkey.ape"]
     static var fixtures: URL {
         URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Fixtures/Tags")
@@ -246,11 +247,35 @@ struct TrackTagServiceTests {
         let audio = streams?.first { $0["codec_type"] as? String == "audio" }
         let tags = try #require((format?["tags"] ?? audio?["tags"]) as? [String: String])
         #expect(tags.first { $0.key.lowercased() == "title" }?.value == "交叉验证")
-        if name == "vorbis.ogg" || name == "opus.opus" {
+        if ["vorbis.ogg", "opus.opus", "monkey.ape"].contains(name) {
             let gain = name == "opus.opus" ? "R128_TRACK_GAIN" : "REPLAYGAIN_TRACK_GAIN"
             #expect(tags[gain] == (name == "opus.opus" ? "-573" : "-3.0 dB"))
             #expect(tags["CUSTOM_KEEP"] == "untouched")
         }
+        try await service.finishSave(receipt: receipt)
+    }
+
+    @Test("APE aliases, combined disc values, binary items and ID3v1 fallback survive edits")
+    func apeMetadata() async throws {
+        let (url, service) = try setup("monkey.ape")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        var original = try Data(contentsOf: url)
+        var legacy = Data(repeating: 0, count: 128)
+        legacy.replaceSubrange(0..<6, with: "TAGOld".utf8)
+        original.append(legacy)
+        try original.write(to: url)
+        let before = try await service.read(url: url)
+        #expect(before.text(.albumArtist) == "Band")
+        #expect(before.text(.date) == "2026")
+        #expect(before.values(.artist) == ["Artist A", "Artist B"])
+        let receipt = try await service.save(trackID: UUID(), baseline: before,
+            patch: TagPatch(fields: ["TITLE": "", "DISCTOTAL": "3", "TRACKNUMBER": "4"]))
+        let after = try await service.read(url: url)
+        #expect(after.text(.title).isEmpty)
+        #expect(after.text(.discTotal) == "3" && after.text(.discNumber) == "1")
+        #expect(after.text(.trackNumber) == "4" && after.text(.trackTotal) == "12")
+        let binary = Data("Binary keep".utf8) + Data([0, 1, 2, 0, 5])
+        #expect(try Data(contentsOf: url).range(of: binary) != nil)
         try await service.finishSave(receipt: receipt)
     }
 
@@ -281,8 +306,8 @@ struct TrackTagServiceTests {
         await #expect(throws: TagEditError.unsupported) { try await service.preflight(baseline: snapshot) }
     }
 
-    @Test("Ogg covers can be removed down to zero and added again", arguments: ["vorbis.ogg", "opus.opus"])
-    func removeAndRestoreOggPictures(_ name: String) async throws {
+    @Test("Embedded covers can be removed down to zero and added again", arguments: ["vorbis.ogg", "opus.opus", "monkey.ape"])
+    func removeAndRestorePictures(_ name: String) async throws {
         let (url, service) = try setup(name)
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         var snapshot = try await service.read(url: url)
@@ -320,6 +345,7 @@ struct TrackTagServiceTests {
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         let snapshot = try await service.read(url: url)
         #expect(snapshot.text(.lyrics) == "Synchronized text")
+        #expect(snapshot.hasSynchronizedLyrics)
         #expect(snapshot.isReadOnly(.lyrics))
         await #expect(throws: (any Error).self) {
             try await service.save(trackID: UUID(), baseline: snapshot, patch: TagPatch(fields: ["LYRICS":"replace"]))

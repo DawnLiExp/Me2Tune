@@ -151,7 +151,7 @@ struct TagEditorView: View {
             if model.snapshot?.isReadOnly(.lyrics) == true {
                 if model.snapshot?.values(.lyrics).count ?? 0 > 1 {
                     Text("tag_multiple_lyrics_readonly").font(.caption).foregroundStyle(.secondary)
-                } else if model.snapshot?.readOnlyFields.contains("LYRICS") == true {
+                } else if model.snapshot?.hasSynchronizedLyrics == true {
                     Text("tag_structured_lyrics_readonly").font(.caption).foregroundStyle(.secondary)
                 }
                 ScrollView { Text(model.snapshot?.text(.lyrics) ?? "").textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }

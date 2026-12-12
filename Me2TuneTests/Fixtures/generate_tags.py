@@ -87,3 +87,25 @@ for filename, codec, reader in [('vorbis.ogg', 'vorbis', OggVorbis), ('opus.opus
     audio.save()
 subprocess.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','sine=duration=0.25','-metadata','title=Ogg FLAC',
                 '-c:a','flac','-fflags','+bitexact','-f','ogg',str(root/'flac.oga')],check=True)
+
+# Monkey's Audio needs the optional mac command-line encoder.
+if shutil.which('mac'):
+    import tempfile
+    with tempfile.TemporaryDirectory() as folder:
+        source = Path(folder) / 'source.wav'
+        dest = Path(folder) / 'monkey.ape'
+        subprocess.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','sine=duration=0.25',
+                        '-ac','2','-fflags','+bitexact',str(source)],check=True)
+        subprocess.run(['mac',str(source),str(dest),'-c2000'],check=True)
+        shutil.copyfile(dest, root/'monkey.ape')
+    path = root/'monkey.ape'
+    tags = APEv2()
+    tags.update({'Title':'Original','Artist':['Artist A','Artist B'],'Album':'Album','Track':'2/12',
+                 'Disc':'1/2','Year':'2026','Album Artist':'Band','Lyrics':'Lyrics','Comment':'Comment',
+                 'REPLAYGAIN_TRACK_GAIN':'-3.0 dB','CUSTOM_KEEP':'untouched'})
+    tags['Cover Art (Front)'] = b'front.png\0' + png
+    tags['Cover Art (Back)'] = b'back.png\0' + png
+    tags['Binary keep'] = b'\x01\x02\x00\x05'
+    tags.save(path)
+else:
+    print("Skipping monkey.ape (mac encoder not installed)")
