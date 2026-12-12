@@ -115,16 +115,15 @@ actor TrackTagService {
     func read(url: URL) throws -> TagSnapshot {
         let url = url.resolvingSymlinksInPath()
         let before = try TagFingerprint(url: url)
-        let supported = ["mp3", "flac", "m4a"].contains(url.pathExtension.lowercased())
         let fields: [String: [String]]
-        var writable = supported
+        var writable = false
         var readOnlyFields: Set<String> = []
         var pictures: [TagPicture] = []
         var primary: Int?
-        if supported {
+        if AudioFileSupport.usesTagLib(url) {
             let raw = try MTTagLibBridge.read(url)
             readOnlyFields = Set(raw["readonly"] as? [String] ?? [])
-            writable = raw["writable"] as? Bool ?? true
+            writable = raw["writable"] as? Bool == true
             fields = raw["fields"] as? [String: [String]] ?? [:]
             pictures = (raw["pictures"] as? [[String: Any]] ?? []).compactMap {
                 guard let data = $0["data"] as? Data, let type = $0["type"] as? Int else { return nil }
@@ -132,11 +131,20 @@ actor TrackTagService {
             }
             if let index = raw["primary"] as? Int, pictures.indices.contains(index) { primary = index }
         } else {
-            let file = try SFBAudioEngine.AudioFile(readingPropertiesAndMetadataFrom: url)
-            fields = [TagField.title.rawValue: file.metadata.title.map { [$0] } ?? [],
-                      TagField.artist.rawValue: file.metadata.artist.map { [$0] } ?? [],
-                      TagField.album.rawValue: file.metadata.albumTitle.map { [$0] } ?? [],
-                      TagField.lyrics.rawValue: file.metadata.lyrics.map { [$0] } ?? []]
+            let metadata = try SFBAudioEngine.AudioFile(readingPropertiesAndMetadataFrom: url).metadata
+            let values: [TagField: String?] = [
+                .title: metadata.title, .artist: metadata.artist, .album: metadata.albumTitle,
+                .albumArtist: metadata.albumArtist, .composer: metadata.composer, .genre: metadata.genre,
+                .date: metadata.releaseDate, .comment: metadata.comment, .lyrics: metadata.lyrics,
+                .trackNumber: metadata.trackNumber.map(String.init), .trackTotal: metadata.trackTotal.map(String.init),
+                .discNumber: metadata.discNumber.map(String.init), .discTotal: metadata.discTotal.map(String.init),
+            ]
+            fields = Dictionary(uniqueKeysWithValues: values.compactMap { field, value in
+                value.map { (field.rawValue, [$0]) }
+            })
+            let attached = Array(metadata.attachedPictures)
+            pictures = attached.map { TagPicture(data: $0.imageData, type: Int($0.type.rawValue)) }
+            primary = attached.firstIndex { $0.type == .frontCover } ?? attached.indices.first
         }
         guard before == (try TagFingerprint(url: url)) else { throw TagEditError.conflict }
         return TagSnapshot(url: url, fingerprint: before, writableFormat: writable, fields: fields, readOnlyFields: readOnlyFields, pictures: pictures, primaryPicture: primary)

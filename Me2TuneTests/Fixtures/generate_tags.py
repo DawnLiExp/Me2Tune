@@ -1,7 +1,8 @@
 """Regenerate synthetic 0.2-second fixtures. Requires ffmpeg and mutagen; tests don't."""
 from pathlib import Path
 import struct, zlib, subprocess
-from mutagen.id3 import ID3, TIT2, TPE1, TALB, TXXX, USLT, APIC, TRCK, COMM
+from mutagen.id3 import ID3, TIT2, TPE1, TALB, TXXX, USLT, APIC, TRCK, COMM, TPE2, TCOM, TCON, TDRC, TPOS
+from mutagen.aiff import AIFF
 from mutagen.flac import FLAC, Picture
 from mutagen.mp4 import MP4, MP4Cover
 from mutagen.apev2 import APEv2
@@ -47,3 +48,17 @@ tags=ID3(root/'multiple-lyrics.mp3'); tags.add(USLT(encoding=3,lang='chi',desc='
 shutil.copyfile(root/'id3v4.mp3',root/'synchronized-lyrics.mp3')
 from mutagen.id3 import SYLT
 tags=ID3(root/'synchronized-lyrics.mp3'); tags.delall('USLT'); tags.add(SYLT(encoding=3,lang='eng',format=2,type=1,text=[('Synchronized text',1000)])); tags.save(root/'synchronized-lyrics.mp3',v2_version=4)
+
+# Read-only ID3 metadata, with the back cover listed first.
+path = root / 'readonly.aiff'
+subprocess.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','sine=duration=0.2','-c:a','pcm_s16be',str(path)],check=True)
+audio = AIFF(path)
+audio.add_tags()
+for frame, text in [(TIT2,'Original'), (TPE1,'Singer'), (TALB,'Album'), (TPE2,'Band'), (TCOM,'Composer'),
+                    (TCON,'Rock'), (TDRC,'2026-01-02'), (TRCK,'2/12'), (TPOS,'1/3')]:
+    audio.tags.add(frame(encoding=3, text=[text]))
+audio.tags.add(COMM(encoding=3,lang='eng',desc='',text=['Comment']))
+audio.tags.add(USLT(encoding=3,lang='eng',desc='',text='Lyrics'))
+audio.tags.add(APIC(encoding=3,mime='image/jpeg',type=4,desc='Back',data=(root/'cover.jpg').read_bytes()))
+audio.tags.add(APIC(encoding=3,mime='image/png',type=3,desc='Front',data=png))
+audio.save()

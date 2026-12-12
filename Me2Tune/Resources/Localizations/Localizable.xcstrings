@@ -3065,13 +3065,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Read-only format. Editing supports MP3, FLAC, and M4A (AAC/ALAC)."
+            "value" : "Tags in this file can only be viewed."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此格式仅供查看。可编辑 MP3、FLAC 和 M4A（AAC／ALAC）。"
+            "value" : "此文件的标签仅供查看。"
           }
         }
       }

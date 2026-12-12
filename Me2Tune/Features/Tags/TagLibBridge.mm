@@ -357,7 +357,7 @@ void writeFile(NSURL *url, NSDictionary *patch, BOOL changeArt, NSData *art) {
         FLAC::File check(url.fileSystemRepresentation);
         checkUnchanged(before, xiphInventory(check.xiphComment()), allowed);
         checkUnchanged(id3Before, id3Inventory(check.ID3v2Tag()), allowedIDs(patch, NO));
-    } else {
+    } else if ([ext isEqual:@"m4a"]) {
         auto owner = std::make_unique<MP4::File>(url.fileSystemRepresentation); auto &f = *owner; auto *tag = f.tag(); auto before = tag->itemMap();
         NSMutableSet *allowed = [NSMutableSet set];
         for (NSString *key in patch) {
@@ -385,7 +385,7 @@ void writeFile(NSURL *url, NSDictionary *patch, BOOL changeArt, NSData *art) {
         MP4::File check(url.fileSystemRepresentation); auto after = check.tag()->itemMap();
         for (NSString *key in allowed) { before.erase(ts(key)); after.erase(ts(key)); }
         if (before != after) throw std::runtime_error("Unedited M4A metadata changed");
-    }
+    } else throw std::runtime_error("Unsupported tag format");
     NSDictionary *after = readFile(url);
     if (![snapshot[@"audio"] isEqual:after[@"audio"]]) throw std::runtime_error("Audio properties changed");
     for (NSString *key in snapshot[@"fields"]) {

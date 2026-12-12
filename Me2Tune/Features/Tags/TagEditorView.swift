@@ -48,7 +48,7 @@ struct TagEditorView: View {
                     .disabled(!model.canSave)
                     .buttonStyle(.borderedProminent)
             }
-            if model.saveStopsPlayback, model.receipt == nil {
+            if model.snapshot?.writableFormat == true, model.saveStopsPlayback, model.receipt == nil {
                 Text("tag_stop_hint").font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -70,16 +70,17 @@ struct TagEditorView: View {
             Form {
                 ForEach(TagField.allCases.filter { $0 != .lyrics }, id: \.self) { field in
                     VStack(alignment: .leading, spacing: 4) {
-                        if model.snapshot?.values(field).count ?? 0 > 1 {
+                        if model.snapshot?.isReadOnly(field) == true {
                             LabeledContent(field.label) {
                                 Text(model.snapshot?.text(field) ?? "").textSelection(.enabled)
                             }
-                            Text("tag_multivalue_readonly").font(.caption).foregroundStyle(.secondary)
+                            if model.snapshot?.values(field).count ?? 0 > 1 {
+                                Text("tag_multivalue_readonly").font(.caption).foregroundStyle(.secondary)
+                            }
                         } else {
                             TextField(field.label, text: binding(field), axis: field == .comment ? .vertical : .horizontal)
                                 .textFieldStyle(.roundedBorder)
                                 .accessibilityLabel(field.label)
-                                .disabled(model.snapshot?.writableFormat != true)
                             if let error = model.validationErrors[field] {
                                 Text(error).font(.caption).foregroundStyle(.red)
                             }

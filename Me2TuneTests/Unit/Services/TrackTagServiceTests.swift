@@ -173,6 +173,34 @@ struct TrackTagServiceTests {
         #expect(try Data(contentsOf: url) == original)
     }
 
+    @Test("Read-only formats show all available fields and prefer the front cover")
+    func readOnlyMetadata() async throws {
+        let (url, service) = try setup("readonly.aiff")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let original = try Data(contentsOf: url)
+        let snapshot = try await service.read(url: url)
+        let expected: [TagField: String] = [
+            .title: "Original", .artist: "Singer", .album: "Album", .albumArtist: "Band",
+            .composer: "Composer", .genre: "Rock", .date: "2026-01-02", .trackNumber: "2",
+            .trackTotal: "12", .discNumber: "1", .discTotal: "3", .comment: "Comment", .lyrics: "Lyrics",
+        ]
+        for (field, value) in expected {
+            #expect(snapshot.text(field) == value)
+            #expect(snapshot.isReadOnly(field))
+        }
+        let cover = try Data(contentsOf: Self.fixtures.appendingPathComponent("cover.png"))
+        #expect(snapshot.pictures.count == 2)
+        #expect(snapshot.artwork == cover)
+        let playback = await FileMetadataReader().metadata(for: url, includingArtworkData: true)
+        #expect(playback?.artworkData == cover)
+        #expect(playback?.lyricsText == "Lyrics")
+        await #expect(throws: TagEditError.unsupported) {
+            try await service.save(trackID: UUID(), baseline: snapshot, patch: TagPatch(fields: ["TITLE": "changed"]))
+        }
+        #expect(try Data(contentsOf: url) == original)
+        #expect(try await service.pendingRecovery() == nil)
+    }
+
     @Test("Read-only file is rejected before creating recovery materials")
     func readOnly() async throws {
         let (url, service) = try setup("aac.m4a")

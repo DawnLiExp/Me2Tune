@@ -94,7 +94,7 @@ actor FileMetadataReader {
         url: URL,
         includingArtworkData: Bool
     ) async -> FileMetadataReadResult {
-        if ["mp3", "flac", "m4a"].contains(url.pathExtension.lowercased()),
+        if AudioFileSupport.usesTagLib(url),
            let snapshot = try? await TrackTagService.shared.read(url: url) {
             let lyrics = snapshot.values(.lyrics).first.flatMap { $0.isEmpty ? nil : $0 }
             return .readable(FileMetadataSnapshot(artworkData: includingArtworkData ? snapshot.artwork : nil,
@@ -113,7 +113,8 @@ actor FileMetadataReader {
 
             let artworkData: Data?
             if includingArtworkData {
-                artworkData = audioFile.metadata.attachedPictures.first?.imageData
+                let pictures = audioFile.metadata.attachedPictures
+                artworkData = (pictures.first { $0.type == .frontCover } ?? pictures.first)?.imageData
             } else {
                 artworkData = nil
             }
