@@ -28,16 +28,18 @@ Me2Tune is a macOS local music player. The official one just didn't feel right, 
 
 ## ✨ Features
 
-- Supports FLAC, MP3, AAC, ALAC, and other common audio formats
+- Plays FLAC, MP3, AAC, ALAC, Ogg Vorbis, Opus, APE, WAV, and other common audio formats
+- Edits tags, embedded lyrics, and cover art in MP3, FLAC, M4A (AAC/ALAC), Ogg Vorbis, Ogg Opus, APE, and standard PCM WAV files
 - GPU-accelerated half-disc rotation animation
 - Mini floating player window
-- Dedicated lyrics window with line-by-line highlight scrolling
+- Dedicated lyrics window with scrolling highlights and click-to-seek on timed lines
 - Playback statistics with charts
 - Full macOS media key support and Now Playing integration
 - Window-aware update throttling for reduced CPU overhead
 
 ## 💡 Tips
 
+- Right-click a track and choose **Edit Tags…** to view its metadata. Saving writes changes to the audio file. WAV files with additional metadata such as RIFF INFO music tags, BEXT, or iXML open read-only.
 - **Drag & drop**: Both the song list and album list support manual reordering. You can drag audio files or albums into any part of the window to add them.
 - **Lyrics lookup order**: Local `.lrc` file with matching name (e.g. `a.lrc` for `a.mp3`) → embedded lyrics metadata → cached lyrics directory → [LRCLIB](https://lrclib.net/) API.
 - **Cover art lookup order**: Memory cache → disk cache → embedded metadata → local image in the same directory (first supported image alphabetically, e.g. `.jpg`, `.png`).
@@ -60,6 +62,7 @@ codesign -fs - /Applications/Me2Tune.app
 ## 🛠 Tech Stack
 
 - Swift 6 + SwiftUI with strict concurrency
+- [TagLib](https://taglib.org/) via an Objective-C++ bridge for audio metadata
 - SwiftData for persistence with schema migration support
 - Observation framework (`@Observable`) instead of Combine
 - Structured concurrency (async/await, TaskGroup)
