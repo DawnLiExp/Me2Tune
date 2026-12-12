@@ -280,7 +280,7 @@ struct ContentView: View {
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = true
         panel.canChooseFiles = true
-        panel.allowedContentTypes = [.audio, .folder]
+        panel.allowedContentTypes = AudioFileSupport.openPanelTypes
         panel.message = String(localized: "select_files_or_folders")
         
         panel.begin { response in

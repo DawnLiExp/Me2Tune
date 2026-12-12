@@ -62,3 +62,26 @@ audio.tags.add(USLT(encoding=3,lang='eng',desc='',text='Lyrics'))
 audio.tags.add(APIC(encoding=3,mime='image/jpeg',type=4,desc='Back',data=(root/'cover.jpg').read_bytes()))
 audio.tags.add(APIC(encoding=3,mime='image/png',type=3,desc='Front',data=png))
 audio.save()
+
+# Ogg extensions do not determine which codec is in the stream.
+import base64
+from mutagen.oggvorbis import OggVorbis
+from mutagen.oggopus import OggOpus
+for filename, codec, reader in [('vorbis.ogg', 'vorbis', OggVorbis), ('opus.opus', 'libopus', OggOpus)]:
+    path = root / filename
+    subprocess.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=0.25',
+                    '-ac','2','-c:a',codec,'-strict','experimental','-fflags','+bitexact',str(path)],check=True)
+    audio = reader(path)
+    audio.update({'TITLE':'Original', 'ARTIST':['Artist A','Artist B'], 'ALBUM':'Album', 'TRACKNUMBER':'2/12',
+                  'LYRICS':'Lyrics', 'DESCRIPTION':'Comment', 'CUSTOM_KEEP':'untouched'})
+    if reader == OggOpus:
+        audio['R128_TRACK_GAIN'] = '-573'
+    else:
+        audio['REPLAYGAIN_TRACK_GAIN'] = '-3.0 dB'
+    pictures = []
+    for kind in [3,4]:
+        pic = Picture()
+        pic.type, pic.mime, pic.width, pic.height, pic.depth, pic.data = kind, 'image/png', 2, 2, 24, png
+        pictures.append(base64.b64encode(pic.write()).decode('ascii'))
+    audio['METADATA_BLOCK_PICTURE'] = pictures
+    audio.save()

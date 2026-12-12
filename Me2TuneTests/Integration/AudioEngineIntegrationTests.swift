@@ -15,6 +15,23 @@ import Testing
 @MainActor
 @Suite("SFBAudioEngine 实际播放", .serialized)
 struct AudioEngineIntegrationTests {
+    @Test("Opus in Ogg decodes with direct and buffered input", arguments: ["opus", "ogg", "oga"])
+    func opusPlayback(_ ext: String) throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
+        try FileManager.default.copyItem(at: TrackTagServiceTests.fixtures.appendingPathComponent("opus.opus"), to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let track = TrackImportReader.read(url)
+        for buffered in [false, true] {
+            let decoder = try AudioPlayerCore.makeDecoder(for: track, bufferingEnabled: buffered)
+            try decoder.open()
+            defer { try? decoder.close() }
+            let buffer = try #require(AVAudioPCMBuffer(pcmFormat: decoder.processingFormat, frameCapacity: 1024))
+            try decoder.decode(into: buffer)
+            #expect(buffer.frameLength == 1024)
+        }
+    }
+
     @Test("首次导入并重排后真实引擎以静音播放预览曲目", arguments: [false, true])
     func firstPlayAfterReorderUsesPreview(delayStart: Bool) async throws {
         let tracks = try (0..<3).map { _ in try makeSilentTrack(seconds: 4) }

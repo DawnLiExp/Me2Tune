@@ -418,25 +418,29 @@ extension PlaylistManagerTests {
         #expect(manager.tracks[0].title == "inner")
     }
 
-    @Test("添加 OGG 曲目")
-    func testAddOggTrack() async throws {
+    @Test("从真实 Ogg 文件读取曲目并保存编码", arguments: ["vorbis.ogg", "opus.oga", "opus.opus"])
+    func testAddOggTrack(_ name: String) async throws {
         let (manager, dataService) = try setup()
 
         let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
-        let file = tempDir.appendingPathComponent("vorbis.ogg")
-        try "dummy".write(to: file, atomically: true, encoding: .utf8)
+        let file = tempDir.appendingPathComponent(name)
+        let vorbis = name == "vorbis.ogg"
+        let source = TrackTagServiceTests.fixtures.appendingPathComponent(vorbis ? "vorbis.ogg" : "opus.opus")
+        try FileManager.default.copyItem(at: source, to: file)
 
         await manager.addTracks(urls: [file])
 
-        #expect(manager.count == 1)
-        #expect(manager.tracks[0].title == "vorbis")
+        try #require(manager.count == 1)
+        #expect(manager.tracks[0].title == "Original")
+        #expect(manager.tracks[0].duration > 0)
 
         let dbTracks = try dataService.fetchPlaylistTracks()
         #expect(dbTracks.count == 1)
-        #expect(dbTracks.first?.urlString.hasSuffix("vorbis.ogg") == true)
+        #expect(dbTracks.first?.urlString.hasSuffix(name) == true)
+        #expect(dbTracks.first?.codec == (vorbis ? "Ogg Vorbis" : "Ogg Opus"))
     }
 
     // MARK: - URL Processing Tests

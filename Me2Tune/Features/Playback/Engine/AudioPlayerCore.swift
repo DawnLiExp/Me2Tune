@@ -58,10 +58,6 @@ final class AudioPlayerCore: NSObject {
         return snapshot.position.frameLength > 0 && snapshot.time.totalTime.isFinite && snapshot.time.totalTime > 0
     }
 
-    private var audioBufferingEnabled: Bool {
-        UserDefaults.standard.bool(forKey: "audioBufferingEnabled")
-    }
-    
     typealias RepeatMode = Me2Tune.RepeatMode
     
     var repeatMode: RepeatMode = .off
@@ -116,7 +112,7 @@ final class AudioPlayerCore: NSObject {
     }
 
     private func enqueueCurrentDecoder(for track: AudioTrack, startingAt time: TimeInterval, player: AudioPlayer) throws {
-        let decoder = try makeDecoder(for: track)
+        let decoder = try Self.makeDecoder(for: track)
         if time > 0 {
             // Seek before enqueueing: a paused engine may not yet expose a current decoder.
             if !decoder.isOpen { try decoder.open() }
@@ -140,7 +136,7 @@ final class AudioPlayerCore: NSObject {
         // Exactly one future playback instance is owned by this core.
         if let queued = decoderQueue.queuedTrack { return .occupied(queued.id) }
         do {
-            let decoder = try makeDecoder(for: track)
+            let decoder = try Self.makeDecoder(for: track)
             let reference = DecoderReference(decoder)
             decoderQueue.register(reference, track: track, current: false)
             do {
@@ -156,19 +152,27 @@ final class AudioPlayerCore: NSObject {
         }
     }
 
-    private func makeDecoder(for track: AudioTrack) throws -> AudioDecoder {
-        if audioBufferingEnabled {
+    static func makeDecoder(for track: AudioTrack,
+                            bufferingEnabled: Bool = UserDefaults.standard.bool(forKey: "audioBufferingEnabled")) throws -> AudioDecoder {
+        func decoder(from source: InputSource) throws -> AudioDecoder {
+            // MPEG probing can match bytes inside Opus packets when the extension is .ogg or .oga.
+            if track.format.codec == "Ogg Opus" {
+                return try AudioDecoder(inputSource: source, decoderName: .oggOpus)
+            }
+            return try AudioDecoder(inputSource: source)
+        }
+        if bufferingEnabled {
             let isNetwork = AudioBufferDetector.isNetworkStorage(url: track.url)
             if AudioBufferDetector.calculateBufferSize(track: track, isNetworkStorage: isNetwork) != nil {
                 do {
                     let source = try InputSource(for: track.url, flags: .loadFilesInMemory)
-                    return try AudioDecoder(inputSource: source)
+                    return try decoder(from: source)
                 } catch {
                     logger.warning("Buffering failed, using direct playback: \(error)")
                 }
             }
         }
-        return try AudioDecoder(url: track.url)
+        return try decoder(from: InputSource(for: track.url, flags: []))
     }
 
     func play() {

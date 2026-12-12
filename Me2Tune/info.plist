@@ -25,6 +25,9 @@
 				<string>com.apple.m4a-audio</string>
 				<string>public.aifc-audio</string>
 				<string>public.aiff-audio</string>
+				<string>org.xiph.ogg-audio</string>
+				<string>org.xiph.opus</string>
+				<string>com.monkeysaudio.ape</string>
 				<string>public.audiovisual-content</string>
 			</array>
 			<key>LSHandlerRank</key>
@@ -43,6 +46,8 @@
 				<string>tta</string>
 				<string>mpc</string>
 				<string>ogg</string>
+				<string>oga</string>
+				<string>opus</string>
 			</array>
 			<key>CFBundleTypeMIMETypes</key>
 			<array>
@@ -53,7 +58,54 @@
 				<string>audio/x-aiff</string>
 				<string>audio/flac</string>
 				<string>audio/ogg</string>
+				<string>audio/opus</string>
 			</array>
+		</dict>
+	</array>
+	<key>UTImportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>org.xiph.ogg-audio</string>
+			<key>UTTypeDescription</key>
+			<string>Ogg Audio</string>
+			<key>UTTypeConformsTo</key>
+			<array><string>public.audio</string></array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array><string>ogg</string><string>oga</string></array>
+				<key>public.mime-type</key>
+				<string>audio/ogg</string>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>org.xiph.opus</string>
+			<key>UTTypeDescription</key>
+			<string>Opus Audio</string>
+			<key>UTTypeConformsTo</key>
+			<array><string>public.audio</string></array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<string>opus</string>
+				<key>public.mime-type</key>
+				<string>audio/opus</string>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.monkeysaudio.ape</string>
+			<key>UTTypeDescription</key>
+			<string>Monkey's Audio</string>
+			<key>UTTypeConformsTo</key>
+			<array><string>public.audio</string></array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<string>ape</string>
+			</dict>
 		</dict>
 	</array>
 </dict>
