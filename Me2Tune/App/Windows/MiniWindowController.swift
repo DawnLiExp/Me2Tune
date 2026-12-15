@@ -57,11 +57,12 @@ final class MiniWindowController {
             .environment(monitor)
             .environment(\.playbackProgressState, playerViewModel.playbackProgressState)
         
+        let frame = NSRect(origin: .zero, size: MiniPlayerView.panelSize)
         let hostingView = NSHostingView(rootView: contentView)
-        hostingView.frame = NSRect(x: 0, y: 0, width: 440, height: 78)
+        hostingView.frame = frame
         
         let panel = MiniPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 440, height: 78),
+            contentRect: frame,
             styleMask: [.borderless],
             backing: .buffered,
             defer: false
@@ -71,7 +72,7 @@ final class MiniWindowController {
         panel.identifier = NSUserInterfaceItemIdentifier("mini")
         
         panel.contentView = hostingView
-        panel.isMovableByWindowBackground = true
+        panel.isMovableByWindowBackground = false
         
         panel.isOpaque = false
         panel.backgroundColor = .clear

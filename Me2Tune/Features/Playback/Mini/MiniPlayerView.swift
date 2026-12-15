@@ -8,6 +8,8 @@
 import SwiftUI
 
 struct MiniPlayerView: View {
+    static let panelSize = CGSize(width: 440, height: 78)
+
     @Environment(PlayerViewModel.self) private var playerViewModel
     @Environment(\.playbackProgressState) private var playbackProgressState
     @AppStorage("displayMode") private var displayMode = DisplayMode.full.rawValue
@@ -21,7 +23,14 @@ struct MiniPlayerView: View {
             
             contentView
         }
-        .frame(width: 440, height: 78)
+        .frame(width: Self.panelSize.width, height: Self.panelSize.height)
+        .overlay(alignment: .topLeading) {
+            // 拖动区域覆盖封面和曲目信息，避开下排的按钮与音量条。
+            HStack(alignment: .top, spacing: 0) {
+                dragArea.frame(width: Self.panelSize.height, height: Self.panelSize.height)
+                dragArea.frame(height: Self.panelSize.height / 2)
+            }
+        }
         .contextMenu {
             @Bindable var settings = SettingsManager.shared
             Toggle(isOn: $settings.miniAlwaysOnTop) {
@@ -31,11 +40,18 @@ struct MiniPlayerView: View {
     }
     
     // MARK: - Content View
+
+    private var dragArea: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .gesture(WindowDragGesture())
+            .allowsWindowActivationEvents(true)
+    }
     
     private var contentView: some View {
         HStack(spacing: 0) {
             artworkView
-                .frame(width: 78, height: 78)
+                .frame(width: Self.panelSize.height, height: Self.panelSize.height)
             
             VStack(alignment: .leading, spacing: 10) {
                 trackInfoRow
