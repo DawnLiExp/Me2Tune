@@ -21,9 +21,9 @@ Me2Tune 是一款 macOS 本地音乐播放器。官方的不顺手，界面不�
 </div>
 
 <div align="center">
-  <img src="screenshot4.png" width="36%" alt="功能设置"/>
-  <img src="screenshot5.png" width="30%" alt="外观设置"/>
-  <img src="screenshot6.png" width="30%" alt="统计"/>
+  <img src="screenshot4.png" width="32%" align="bottom" alt="功能设置"/>
+  <img src="screenshot5.png" width="32%" align="bottom" alt="外观设置"/>
+  <img src="screenshot6.png" width="32%" align="bottom" alt="统计"/>
 </div>
 
 ## ✨ 功能特性
@@ -39,12 +39,20 @@ Me2Tune 是一款 macOS 本地音乐播放器。官方的不顺手，界面不�
 
 ## 💡 使用技巧
 
-- 右键点击歌曲，选择「编辑标签…」即可查看元数据。保存时会写入音频文件。含 RIFF INFO 音乐标签、BEXT 或 iXML 等附加信息的 WAV 文件仅供查看。
-- **拖拽操作**：歌曲列表和专辑列表均支持手动拖拽排序，全界面支持拖拽添加歌曲或专辑。
-- **歌词匹配优先顺序**：同名本地歌词（如 a.mp3 对应 a.lrc）→ 音频文件内嵌歌词 → 缓存目录 → 在线 LRCLIB API 获取。
-- **唱片封面加载策略**：内存缓存 → 磁盘缓存 → 音频文件元数据 → 同目录本地图片（按字母顺序取第一张，如 .jpg, .png 等）。
-- **全域拖拽**：除播放列表 / 专辑区域外，其余区域均支持全背景拖动窗口。
-- **数据库备份/恢复**：路径‘~/Library/Application Support/Me2Tune’，我使用 [PocketPrefs](https://github.com/DawnLiExp/PocketPrefs) 进行备份及恢复。
+- **拖放操作**：将音频文件或专辑拖到窗口任意位置即可添加。在歌曲或专辑列表内拖动可调整顺序。
+- **标签编辑**：右键点击歌曲，选择「编辑标签…」即可查看元数据。保存时会写入音频文件。含 RIFF INFO 音乐标签、BEXT 或 iXML 等附加信息的 WAV 文件仅供查看。
+- **歌词查找顺序**：同名本地 `.lrc` 文件（如 `a.mp3` 对应 `a.lrc`）→ 内嵌歌词 → 歌词缓存 → [LRCLIB](https://lrclib.net/)。
+- **封面查找顺序**：内存缓存 → 磁盘缓存 → 内嵌封面 → 同目录下的图片（按文件名字母顺序取第一张支持的图片，如 `.jpg`、`.png`）。
+- **数据库备份与恢复**：数据库位于 `~/Library/Application Support/Me2Tune`。我使用 [PocketPrefs](https://github.com/DawnLiExp/PocketPrefs) 备份和恢复。
+- **窗口拖动**：拖住标题栏或播放列表、专辑收藏以外的背景区域，即可移动主窗口。部分搭载 Apple 芯片的 Mac 只能通过标题栏移动主窗口。Mini 模式下，拖动封面或歌名即可移动窗口。
+- **歌词自动吸附**：按 **⌘L** 打开歌词窗口。将它拖到主窗口左侧或右侧，对齐顶部。Mini 模式下，拖到播放器上方或下方，对齐左边缘。吸附后，歌词窗口会跟随播放器移动。
+
+<details>
+<summary>视频演示 · 窗口拖动与歌词自动吸附（13 秒）</summary>
+
+https://github.com/user-attachments/assets/bf0bd872-2b63-45a1-9207-37ac5a02c6f1
+
+</details>
 
 ## 🖥 系统要求
 

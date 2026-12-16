@@ -21,9 +21,9 @@ Me2Tune is a macOS local music player. The official one just didn't feel right, 
 </div>
 
 <div align="center">
-  <img src="docs/screenshot4.png" width="36%" alt="General Settings"/>
-  <img src="docs/screenshot5.png" width="30%" alt="Appearance Settings"/>
-  <img src="docs/screenshot6.png" width="30%" alt="Statistics"/>
+  <img src="docs/screenshot4.png" width="32%" align="bottom" alt="Feature Settings"/>
+  <img src="docs/screenshot5.png" width="32%" align="bottom" alt="Appearance Settings"/>
+  <img src="docs/screenshot6.png" width="32%" align="bottom" alt="Statistics"/>
 </div>
 
 ## ✨ Features
@@ -39,12 +39,20 @@ Me2Tune is a macOS local music player. The official one just didn't feel right, 
 
 ## 💡 Tips
 
-- Right-click a track and choose **Edit Tags…** to view its metadata. Saving writes changes to the audio file. WAV files with additional metadata such as RIFF INFO music tags, BEXT, or iXML open read-only.
-- **Drag & drop**: Both the song list and album list support manual reordering. You can drag audio files or albums into any part of the window to add them.
-- **Lyrics lookup order**: Local `.lrc` file with matching name (e.g. `a.lrc` for `a.mp3`) → embedded lyrics metadata → cached lyrics directory → [LRCLIB](https://lrclib.net/) API.
-- **Cover art lookup order**: Memory cache → disk cache → embedded metadata → local image in the same directory (first supported image alphabetically, e.g. `.jpg`, `.png`).
-- **Window dragging**: The window can be dragged from any area other than the Playlist and Collections.
-- **Database backup/restore**: Located at `~/Library/Application Support/Me2Tune`. I use [PocketPrefs](https://github.com/DawnLiExp/PocketPrefs) for backup and restore.
+- **Drag & drop**: Drop audio files or albums anywhere in the window to add them. Drag tracks or albums within their lists to reorder them.
+- **Tag editing**: Right-click a track and choose **Edit Tags…** to view its metadata. Saving writes changes to the audio file. WAV files with additional metadata such as RIFF INFO music tags, BEXT, or iXML open read-only.
+- **Lyrics lookup order**: Matching local `.lrc` file (e.g. `a.lrc` for `a.mp3`) → embedded lyrics → lyrics cache → [LRCLIB](https://lrclib.net/).
+- **Cover art lookup order**: Memory cache → disk cache → embedded artwork → first supported image in the same folder, in alphabetical order (e.g. `.jpg`, `.png`).
+- **Database backup and restore**: The database is in `~/Library/Application Support/Me2Tune`. I use [PocketPrefs](https://github.com/DawnLiExp/PocketPrefs) to back it up and restore it.
+- **Window dragging**: Drag the main window by its title bar or the background outside the playlist and album collection. On some Macs with Apple silicon, only the title bar works. In Mini mode, drag the cover art or track title.
+- **Lyrics docking**: Press **⌘L** to open the lyrics window. Drag it to either side of the main window and align the top edges. In Mini mode, place it above or below the player and align the left edges. Once docked, the windows move together.
+
+<details>
+<summary>Video · Window dragging and automatic lyrics docking (13s)</summary>
+
+https://github.com/user-attachments/assets/bf0bd872-2b63-45a1-9207-37ac5a02c6f1
+
+</details>
 
 ## 🖥 Requirements
 
