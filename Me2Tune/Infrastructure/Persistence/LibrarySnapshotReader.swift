@@ -9,9 +9,16 @@ nonisolated enum LibrarySnapshotReader {
     @concurrent
     static func albums(in container: ModelContainer) async throws -> [Album] {
         let context = ModelContext(container)
-        return try context.fetch(orderedAlbums).map { album in
-            try Task.checkCancellation()
-            return album.toAlbum()
+        // Keep related models in this context so conversion can reuse them instead of faulting each row.
+        try Task.checkCancellation()
+        let tracks = try context.fetch(FetchDescriptor<SDTrack>(predicate: #Predicate { !$0.albumEntries.isEmpty }))
+        try Task.checkCancellation()
+        let entries = try context.fetch(FetchDescriptor<SDAlbumTrackEntry>())
+        return try withExtendedLifetime((tracks, entries)) {
+            try context.fetch(orderedAlbums).map { album in
+                try Task.checkCancellation()
+                return album.toAlbum()
+            }
         }
     }
 

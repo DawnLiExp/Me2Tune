@@ -135,6 +135,34 @@ struct CollectionManagerTests {
         #expect(manager.albumCount == 2)
     }
     
+    @Test("批量读取保留空专辑及共享曲目在各专辑中的顺序")
+    func sharedTracksInAlbumSnapshot() async throws {
+        let (manager, data, albums) = try setupWithAlbums(count: 3)
+        let first = SDTrack.makeSample(title: "First", urlString: "file:///first.flac")
+        let second = SDTrack.makeSample(title: "Second", urlString: "file:///second.flac")
+        first.isInPlaylist = true
+        first.playlistOrder = 0
+        first.bookmark = Data([1, 2, 3])
+        data.insert(first)
+        data.insert(second)
+        for (album, tracks) in [(albums[0], [first, second]), (albums[2], [second, first])] {
+            for (index, track) in tracks.enumerated() {
+                data.insert(SDAlbumTrackEntry(trackOrder: index, album: album, track: track))
+            }
+        }
+        try data.save()
+
+        await manager.ensureLoaded()
+        #expect(manager.albums.map(\.id) == albums.map(\.stableId))
+        #expect(manager.albums.map { $0.tracks.map(\.id) } == [
+            [first.stableId, second.stableId], [], [second.stableId, first.stableId]
+        ])
+        let restored = try #require(manager.albums.last?.tracks.last)
+        #expect(restored.title == first.title)
+        #expect(restored.bookmark == first.bookmark)
+        #expect(restored.format.codec == first.codec)
+    }
+
     @Test("立即加载 - 幂等性")
     func testEnsureLoadedIdempotent() async throws {
         let (manager, _) = try setup()
