@@ -72,50 +72,8 @@ struct CollectionManagerTests {
         #expect(manager2.albumCount == 2)
     }
     
-    // MARK: - 延迟加载测试
-    
-    @Test("延迟加载 - scheduleDelayedLoad")
-    func testScheduleDelayedLoad() async throws {
-        let (manager, dataService) = try setup()
-        
-        // 创建测试数据
-        let album = SDAlbum.makeSample(name: "Test Album")
-        dataService.insert(album)
-        try dataService.save()
-        
-        // 调度延迟加载
-        manager.scheduleDelayedLoad(delay: 0.1)
-        #expect(!manager.isLoaded)
-        
-        // 使用轮询等待加载完成（最多等待 1 秒）
-        var attempts = 0
-        while !manager.isLoaded && attempts < 20 {
-            try await Task.sleep(for: .milliseconds(50))
-            attempts += 1
-        }
-        
-        #expect(manager.isLoaded, "Manager should be loaded after delay")
-        #expect(manager.albumCount == 1, "Should have loaded 1 album")
-    }
-    
-    @Test("延迟加载 - 避免重复调度")
-    func testScheduleDelayedLoadIdempotent() async throws {
-        let (manager, _) = try setup()
-        
-        // 第一次调度
-        manager.scheduleDelayedLoad(delay: 0.5)
-        
-        // 第二次调度应该被忽略
-        manager.scheduleDelayedLoad(delay: 0.5)
-        
-        // 等待一段时间后取消
-        try await Task.sleep(for: .seconds(0.1))
-        
-        // ensureLoaded 应该能取消延迟任务
-        await manager.ensureLoaded()
-        #expect(manager.isLoaded)
-    }
-    
+    // MARK: - 专辑加载测试
+
     @Test("立即加载 - ensureLoaded")
     func testEnsureLoaded() async throws {
         let (manager, dataService) = try setup()
@@ -163,18 +121,28 @@ struct CollectionManagerTests {
         #expect(restored.format.codec == first.codec)
     }
 
-    @Test("立即加载 - 幂等性")
-    func testEnsureLoadedIdempotent() async throws {
-        let (manager, _) = try setup()
-        
+    @Test("启动预读进行中和完成后的收藏请求都不会重复读取")
+    func sharedStartupLoad() async throws {
+        let data = try createTestDataService()
+        let gate = SuspensionGate()
+        var reads = 0
+        let manager = CollectionManager(libraryStore: LibraryStore(dataService: data)) {
+            reads += 1
+            if reads == 1 { await gate.suspend() }
+            return []
+        }
+
+        let preload = Task { await manager.ensureLoaded() }
+        await gate.waitUntilStarted()
+        Task { gate.finish() }
         await manager.ensureLoaded()
         #expect(manager.isLoaded)
-        
-        // 第二次调用应该立即返回
+        await preload.value
+
         await manager.ensureLoaded()
-        #expect(manager.isLoaded)
+        #expect(reads == 1)
     }
-    
+
     @Test("导入与启动预读共用一次读取，保留已有专辑和新增专辑")
     func importDuringLoad() async throws {
         let (_, data, _) = try setupWithAlbums(count: 1)
@@ -187,11 +155,12 @@ struct CollectionManagerTests {
             if reads == 1 { await gate.suspend() }
             return snapshot
         }
-        manager.scheduleDelayedLoad(delay: 0)
+        let preload = Task { await manager.ensureLoaded() }
         await gate.waitUntilStarted()
         #expect(manager.isLoading)
         Task { gate.finish() }
         _ = try await manager.addAlbumFromPlaylist(name: "Added", tracks: [SDTrack.makeSample().toAudioTrack()])
+        await preload.value
         #expect(reads == 1)
         #expect(manager.albums.map(\.name) == ["Album 0", "Added"])
         #expect(manager.isLoaded && !manager.isLoading)

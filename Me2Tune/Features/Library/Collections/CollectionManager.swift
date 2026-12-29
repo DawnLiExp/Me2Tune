@@ -2,7 +2,7 @@
 //  CollectionManager.swift
 //  Me2Tune
 //
-//  专辑收藏状态、文件夹导入与延迟加载
+//  专辑收藏状态、文件夹导入与后台加载
 //
 
 import Foundation
@@ -32,7 +32,6 @@ final class CollectionManager {
 
     private let libraryStore: LibraryStore
     private let readAlbums: @MainActor () async throws -> [Album]
-    @ObservationIgnored private var delayedLoadTask: Task<Void, Never>?
     private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var needsReload = false
 
@@ -50,7 +49,7 @@ final class CollectionManager {
         logger.debug("✅ CollectionManager initialized")
     }
 
-    // MARK: - Delayed Loading
+    // MARK: - Collection Loading
 
     func refreshTrackMetadata(_ track: AudioTrack) {
         needsReload = isLoading
@@ -58,16 +57,6 @@ final class CollectionManager {
             for trackIndex in albums[albumIndex].tracks.indices where albums[albumIndex].tracks[trackIndex].id == track.id {
                 albums[albumIndex].tracks[trackIndex] = track
             }
-        }
-    }
-
-    func scheduleDelayedLoad(delay: TimeInterval = 0.5) {
-        guard !isLoaded, !isLoading, delayedLoadTask == nil else { return }
-        delayedLoadTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(delay))
-            guard !Task.isCancelled, let self else { return }
-            self.delayedLoadTask = nil
-            await self.ensureLoaded()
         }
     }
 
@@ -81,8 +70,6 @@ final class CollectionManager {
 
     func ensureLoaded() async {
         guard !isLoaded else { return }
-        delayedLoadTask?.cancel()
-        delayedLoadTask = nil
         if let loadTask {
             await loadTask.value
             return

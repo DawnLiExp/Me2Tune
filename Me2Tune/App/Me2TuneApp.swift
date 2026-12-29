@@ -124,7 +124,9 @@ struct Me2TuneApp: App {
         // ✅ 按依赖顺序设置 AppDelegate 属性
         appDelegate.registerFullModeWindow(window)
         appDelegate.playerViewModel = playerViewModel
-        appDelegate.collectionManager = collectionManager
+        Task { [collectionManager] in
+            await collectionManager.ensureLoaded()
+        }
 
         // ✅ 创建并启动 WindowStateMonitor
         let monitor = WindowStateMonitor()

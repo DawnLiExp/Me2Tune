@@ -25,15 +25,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     weak var fullModeWindow: NSWindow?
     weak var playerViewModel: PlayerViewModel?
-    weak var collectionManager: CollectionManager? {
-        didSet {
-            if let manager = collectionManager {
-                // Ensure delayed load starts ONLY after manager is injected to prevent nil crashes
-                logger.debug("📥 CollectionManager injected, scheduling delayed load")
-                manager.scheduleDelayedLoad(delay: 0.5)
-            }
-        }
-    }
     
     // ✅ WindowStateMonitor 由 AppDelegate 持有，确保生命周期稳定
     var windowStateMonitor: WindowStateMonitor?
