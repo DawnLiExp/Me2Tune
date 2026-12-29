@@ -21,6 +21,11 @@ struct ContentSectionView: View {
     let onOpenFilePicker: () -> Void
     let onPlaylistDrop: ([URL]) -> Void
 
+    private var loadedAlbums: [Album] {
+        // Playback restoration can populate one album before the full collection is ready.
+        collectionManager.isLoaded ? collectionManager.albums : []
+    }
+
     var body: some View {
         NonDraggableView {
             ZStack(alignment: .bottom) {
@@ -28,7 +33,7 @@ struct ContentSectionView: View {
                     TabSwitcherView(
                         selectedTab: $selectedTab,
                         playlistEmpty: playerViewModel.playlistManager.isEmpty,
-                        collectionsEmpty: collectionManager.albums.isEmpty,
+                        collectionsEmpty: loadedAlbums.isEmpty,
                         onExportPlaylist: onExportPlaylist,
                         onClearPlaylist: onClearPlaylist,
                         onClearCollections: onClearCollections,
@@ -65,8 +70,6 @@ struct ContentSectionView: View {
         let playingSource = viewModel.playingSource
         let isLoadingTracks = viewModel.playlistManager.isLoading
         let loadingTracksCount = viewModel.playlistManager.loadingCount
-        let collectionsAlbums = collectionManager.albums
-        let collectionsLoaded = collectionManager.isLoaded
 
         // Shared spring — both sides use identical parameters so perceived
         // duration and easing are indistinguishable regardless of direction.
@@ -76,8 +79,8 @@ struct ContentSectionView: View {
         ZStack {
             CollectionsGridView(
                 selectedAlbumId: $selectedAlbumId,
-                albums: collectionsAlbums,
-                isLoaded: collectionsLoaded,
+                albums: loadedAlbums,
+                isLoaded: collectionManager.isLoaded,
                 isActiveTab: selectedTab == .collections,
                 currentIndex: currentIndex,
                 playingSource: playingSource,
