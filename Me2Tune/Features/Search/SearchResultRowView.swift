@@ -46,7 +46,7 @@ struct SearchResultRowView: View {
         .onTapGesture {
             onTap()
         }
-        .onHover { hovering in
+        .onControlHover { hovering in
             isHovered = hovering
         }
     }

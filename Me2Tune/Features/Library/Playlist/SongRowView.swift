@@ -13,7 +13,6 @@ struct SongRowView: View {
     let isPlaying: Bool
     let isFailed: Bool // ✅ 新增：失败标记
     
-    @State private var isHovered = false
     @AppStorage("CleanMode") private var cleanMode = false
     
     private let timeString: String
@@ -30,7 +29,6 @@ struct SongRowView: View {
     
     var body: some View {
         contentView
-            .background(hoverDetector)
             .contentShape(Rectangle())
     }
     
@@ -62,32 +60,16 @@ struct SongRowView: View {
         .padding(.vertical, 10)
         .padding(.horizontal, 10)
         .background {
-            ZStack {
+            if isPlaying {
                 RoundedRectangle(cornerRadius: 14)
                     .fill(Color.accentLight)
-                    .opacity(isPlaying ? 1 : 0)
-                
-                if !cleanMode {
-                    RoundedRectangle(cornerRadius: 14)
-                        .fill(Color.hoverBackground)
-                        .opacity(!isPlaying && isHovered ? 1 : 0)
-                }
+            } else if !cleanMode {
+                RowHoverLayer(color: NSColor(Color.hoverBackground))
+                    .allowsHitTesting(false)
             }
-            .animation(.easeInOut(duration: 0.15), value: isHovered)
         }
     }
-    
-    // MARK: - Hover Detector
-    
-    @ViewBuilder
-    private var hoverDetector: some View {
-        if cleanMode {
-            Color.clear
-        } else {
-            HoverDetectingView(isHovered: $isHovered)
-        }
-    }
-    
+
     // MARK: - Index or Indicator
     
     @ViewBuilder
@@ -139,5 +121,36 @@ extension SongRowView: Equatable {
             lhs.index == rhs.index &&
             lhs.isPlaying == rhs.isPlaying &&
             lhs.isFailed == rhs.isFailed // ✅ 新增比较
+    }
+}
+
+private struct RowHoverLayer: NSViewRepresentable {
+    let color: NSColor
+
+    func makeNSView(context: Context) -> HoverTrackingView {
+        let view = HoverTrackingView()
+        view.wantsLayer = true
+        view.layer?.cornerRadius = 14
+        view.layer?.cornerCurve = .continuous
+        view.layer?.opacity = 0
+        view.onHoverChange = { [weak view] hovering in
+            guard let layer = view?.layer else { return }
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = layer.presentation()?.opacity ?? layer.opacity
+            fade.duration = 0.15
+            fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            let target: Float = hovering ? 1 : 0
+            fade.toValue = target
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer.opacity = target
+            CATransaction.commit()
+            layer.add(fade, forKey: "opacity")
+        }
+        return view
+    }
+
+    func updateNSView(_ view: HoverTrackingView, context: Context) {
+        view.layer?.backgroundColor = color.cgColor
     }
 }

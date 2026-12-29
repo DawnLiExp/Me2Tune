@@ -8,11 +8,42 @@
 import AppKit
 import SwiftUI
 
+extension EnvironmentValues {
+    @Entry var controlHoverEnabled = true
+}
+
+// On macOS 15, a SwiftUI onHover anywhere in this window makes the root
+// hosting view hit-test the library on every mouse move, even outside the control.
+extension View {
+    func onControlHover(perform action: @escaping (Bool) -> Void) -> some View {
+        modifier(ControlHover(action: action))
+    }
+}
+
+private struct ControlHover: ViewModifier {
+    @Environment(\.controlHoverEnabled) private var enabled
+    @State private var inside = false
+    let action: (Bool) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                HoverDetectingView(isHovered: $inside, activeInBackground: true)
+                    .allowsHitTesting(false)
+            }
+            .onChange(of: enabled && inside) { _, hovering in
+                action(hovering)
+            }
+    }
+}
+
 struct HoverDetectingView: NSViewRepresentable {
     @Binding var isHovered: Bool
+    var activeInBackground = false
     
     func makeNSView(context: Context) -> HoverTrackingView {
         let view = HoverTrackingView()
+        view.activeInBackground = activeInBackground
         view.onHoverChange = { hovering in
             // 直接在主线程更新，无需 DispatchQueue
             self.isHovered = hovering
@@ -29,6 +60,7 @@ struct HoverDetectingView: NSViewRepresentable {
 
 final class HoverTrackingView: NSView {
     var onHoverChange: ((Bool) -> Void)?
+    var activeInBackground = false
     private var isCurrentlyHovered = false
     
     // MARK: - Tracking Area Management
@@ -42,7 +74,7 @@ final class HoverTrackingView: NSView {
         // 添加新的 tracking area（使用更精简的选项）
         let options: NSTrackingArea.Options = [
             .mouseEnteredAndExited,
-            .activeInKeyWindow,
+            activeInBackground ? .activeAlways : .activeInKeyWindow,
             .inVisibleRect // 自动调整到可见区域
         ]
         
@@ -99,7 +131,7 @@ final class HoverTrackingView: NSView {
         
         let mouseLocation = window.mouseLocationOutsideOfEventStream
         let locationInView = convert(mouseLocation, from: nil)
-        let shouldBeHovered = bounds.contains(locationInView)
+        let shouldBeHovered = bounds.intersection(visibleRect).contains(locationInView)
         
         setHoverState(shouldBeHovered)
     }

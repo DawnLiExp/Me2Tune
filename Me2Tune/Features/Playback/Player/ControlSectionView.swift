@@ -99,9 +99,10 @@ struct ControlSectionView: View {
                     .transition(.opacity)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // Keep the tracking area stable when the two lines give way to shorter controls.
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .contentShape(Rectangle())
-        .onHover { hovering in
+        .onControlHover { hovering in
             hoverDelayTask?.cancel()
             hoverDelayTask = nil
             

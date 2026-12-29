@@ -31,7 +31,7 @@ struct ToolbarButtonView: View {
         .buttonStyle(.plain)
         .disabled(!isEnabled)
         .help(tooltip)
-        .onHover { hovering in
+        .onControlHover { hovering in
             isHovered = hovering
         }
     }

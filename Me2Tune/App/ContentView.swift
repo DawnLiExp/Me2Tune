@@ -113,6 +113,7 @@ struct ContentView: View {
                 BackgroundLayerView(albumGlowColor: albumGlowColor)
                     .ignoresSafeArea(.all)
                 mainContentStack
+                    .environment(\.controlHoverEnabled, !showSearchOverlay)
                     
                 if showSearchOverlay {
                     searchOverlay
