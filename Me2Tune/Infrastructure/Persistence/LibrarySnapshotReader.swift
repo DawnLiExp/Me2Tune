@@ -23,10 +23,15 @@ nonisolated enum LibrarySnapshotReader {
     }
 
     @concurrent
-    static func overview(in container: ModelContainer) async throws -> LibraryOverview {
+    static func overview(in container: ModelContainer, loaded: LoadedLibrary?) async throws -> LibraryOverview {
+        try Task.checkCancellation()
         let context = ModelContext(container)
         let totalTracks = try context.fetchCount(FetchDescriptor<SDTrack>())
         let totalAlbums = try context.fetchCount(FetchDescriptor<SDAlbum>())
+        if let count = try loaded?.artistCount(matchingTracks: totalTracks, albums: totalAlbums) {
+            return LibraryOverview(totalTracks: totalTracks, totalAlbums: totalAlbums, uniqueArtists: count)
+        }
+        try Task.checkCancellation()
         var artists = FetchDescriptor<SDTrack>(predicate: #Predicate { $0.artist != nil })
         artists.propertiesToFetch = [\.artist]
         var names = Set<String>()

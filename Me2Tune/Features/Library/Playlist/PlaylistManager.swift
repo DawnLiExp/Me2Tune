@@ -13,7 +13,7 @@ private let logger = Logger.viewModel
 
 // MARK: - Playlist Entry
 
-struct PlaylistEntry {
+struct PlaylistEntry: Sendable {
     var track: AudioTrack
     let urlString: String
 }
@@ -36,6 +36,7 @@ final class PlaylistManager {
     // MARK: - Published States
 
     private var entries: [PlaylistEntry] = []
+    private var didLoadPlaylist = false
     private var needsOrderRepair = false
     var isLoading: Bool { loadingCount > 0 }
     private(set) var loadingCount = 0
@@ -49,6 +50,10 @@ final class PlaylistManager {
 
     var tracks: [AudioTrack] {
         entries.map(\.track)
+    }
+
+    var loadedEntries: [PlaylistEntry]? {
+        didLoadPlaylist ? entries : nil
     }
 
     var isEmpty: Bool {
@@ -202,6 +207,7 @@ final class PlaylistManager {
     private func loadPlaylistContent() {
         do {
             (entries, needsOrderRepair) = try libraryStore.playlistEntries()
+            didLoadPlaylist = true
             logger.info("📋 Loaded \(self.entries.count) playlist tracks")
         } catch {
             logger.notice("No saved playlist content found")

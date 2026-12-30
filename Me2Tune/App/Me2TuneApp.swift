@@ -106,7 +106,10 @@ struct Me2TuneApp: App {
 
         Settings {
             SettingsView(statisticsViewModel: StatisticsViewModel(
-                readOverview: dataService.fetchLibraryOverview,
+                readOverview: {
+                    let loaded = LoadedLibrary(collection: collectionManager, playlist: playerViewModel.playlistManager)
+                    return try await dataService.fetchLibraryOverview(using: loaded)
+                },
                 statisticsManager: statisticsManager
             ))
         }

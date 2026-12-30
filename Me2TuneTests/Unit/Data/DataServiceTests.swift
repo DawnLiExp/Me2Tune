@@ -13,6 +13,77 @@ import Testing
 @MainActor
 @Suite("DataService 单元测试")
 struct DataServiceTests {
+    @Test("概览合并专辑和播放列表，去重共享歌曲并保留无艺术家的曲目")
+    func overviewUsesLoadedLibrary() async throws {
+        let data = try createTestDataService()
+        let first = SDAlbum.makeSample()
+        let second = SDAlbum.makeSample(folderURLString: nil, displayOrder: 1)
+        let shared = SDTrack.makeSample(artist: "A")
+        let albumOnly = SDTrack.makeSample(artist: nil, urlString: "file:///album.mp3")
+        let playlistOnly = SDTrack.makeSample(artist: "B", urlString: "file:///playlist.mp3")
+        shared.isInPlaylist = true
+        playlistOnly.isInPlaylist = true
+        data.insert(first)
+        data.insert(second)
+        for track in [shared, albumOnly, playlistOnly] { data.insert(track) }
+        data.insert(SDAlbumTrackEntry(trackOrder: 0, album: first, track: shared))
+        data.insert(SDAlbumTrackEntry(trackOrder: 1, album: first, track: albumOnly))
+        data.insert(SDAlbumTrackEntry(trackOrder: 0, album: second, track: shared))
+        try data.save()
+
+        let playlist = PlaylistManager(dataService: data)
+        let collection = CollectionManager(dataService: data)
+        collection.populateWithSingleAlbum(first.toAlbum())
+        #expect(LoadedLibrary(collection: collection, playlist: playlist) == nil)
+        await collection.ensureLoaded()
+
+        let loaded = try #require(LoadedLibrary(collection: collection, playlist: playlist))
+        #expect(try loaded.artistCount(matchingTracks: 3, albums: 2) == 2)
+        let overview = try await data.fetchLibraryOverview(using: loaded)
+        #expect(overview.totalTracks == 3)
+        #expect(overview.totalAlbums == 2)
+        #expect(overview.uniqueArtists == 2)
+
+        shared.artist = "B"
+        try data.save()
+        playlist.refreshTrackMetadata(shared.toAudioTrack())
+        let conflicting = try #require(LoadedLibrary(collection: collection, playlist: playlist))
+        #expect(try conflicting.artistCount(matchingTracks: 3, albums: 2) == nil)
+        #expect(try await data.fetchLibraryOverview(using: conflicting).uniqueArtists == 1)
+
+        collection.refreshTrackMetadata(shared.toAudioTrack())
+        let updated = try #require(LoadedLibrary(collection: collection, playlist: playlist))
+        #expect(try updated.artistCount(matchingTracks: 3, albums: 2) == 1)
+    }
+
+    @Test("概览在播放列表读取失败或内存未覆盖全部记录时仍按数据库统计")
+    func overviewFallsBackToStore() async throws {
+        let data = try createTestDataService()
+        let collection = CollectionManager(dataService: data)
+        await collection.ensureLoaded()
+        let failed = PlaylistManager(dataService: FailedPlaylistRead(base: data))
+        #expect(LoadedLibrary(collection: collection, playlist: failed) == nil)
+
+        let playlist = PlaylistManager(dataService: data)
+        let loaded = try #require(LoadedLibrary(collection: collection, playlist: playlist))
+        #expect(try loaded.artistCount(matchingTracks: 0, albums: 0) == 0)
+        #expect(try loaded.artistCount(matchingTracks: 0, albums: 1) == nil)
+
+        data.insert(SDTrack.makeSample(artist: "Unlisted"))
+        try data.save()
+        let overview = try await data.fetchLibraryOverview(using: loaded)
+        #expect(overview.totalTracks == 1)
+        #expect(overview.totalAlbums == 0)
+        #expect(overview.uniqueArtists == 1)
+    }
+
+    private struct FailedPlaylistRead: TestDataServiceProxy {
+        let base: DataService
+        func fetchPlaylistTracks() throws(AppError) -> [SDTrack] {
+            throw .persistenceFailed("read playlist")
+        }
+    }
+
     @Test("批量 URL 查询跨批次并包含已保存与未保存模型")
     func testFindTracksByURLsSQLite() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

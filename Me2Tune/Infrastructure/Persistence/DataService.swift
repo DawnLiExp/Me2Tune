@@ -127,7 +127,11 @@ final class DataService: DataServiceProtocol {
     }
 
     func fetchLibraryOverview() async throws -> LibraryOverview {
-        try await LibrarySnapshotReader.overview(in: modelContainer)
+        try await fetchLibraryOverview(using: nil)
+    }
+
+    func fetchLibraryOverview(using loaded: LoadedLibrary?) async throws -> LibraryOverview {
+        try await LibrarySnapshotReader.overview(in: modelContainer, loaded: loaded)
     }
 
     // MARK: - Track Operations
