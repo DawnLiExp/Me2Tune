@@ -71,6 +71,29 @@ struct StatisticsViewModelTests {
         #expect(manager.fetchCalls.count == StatPeriod.allCases.count)
     }
 
+    @Test("无新增播放时跨本地午夜刷新所有周期，次日再次展示复用缓存")
+    func refreshAfterMidnightWithoutPlayback() async {
+        let manager = MockStatisticsManager()
+        let model = StatisticsViewModel(readOverview: {
+            LibraryOverview(totalTracks: 0, totalAlbums: 0, uniqueArtists: 0)
+        }, statisticsManager: manager)
+        let midnight = Calendar.autoupdatingCurrent.startOfDay(for: .now)
+        await model.refreshPresentationSnapshot(at: midnight.addingTimeInterval(-1))
+
+        for period in StatPeriod.allCases {
+            manager.periodData[period] = [DailyStatItem(id: period.rawValue, date: midnight, playCount: 0)]
+        }
+        await model.refreshPresentationSnapshot(at: midnight)
+        #expect(model.stats.last?.date == midnight)
+        for period in StatPeriod.allCases {
+            model.selectedPeriod = period
+            #expect(model.stats == manager.periodData[period])
+        }
+
+        await model.refreshPresentationSnapshot(at: midnight.addingTimeInterval(60))
+        #expect(manager.fetchCalls.count == StatPeriod.allCases.count * 2)
+    }
+
     @Test("上次概览读取已取消，迟到的结果不会覆盖新数据，趋势无需等待概览")
     func cancelledOverviewCannotReplaceNewSnapshot() async {
         let manager = MockStatisticsManager(periodData: [.daily: [DailyStatItem(id: "d", date: Date(), playCount: 7)]])

@@ -32,7 +32,7 @@ final class StatisticsViewModel {
     // MARK: - Cache
     
     private var statsCache: [StatPeriod: [DailyStatItem]] = [:]
-    @ObservationIgnored private var loadedStatisticsRevision: Int?
+    @ObservationIgnored private var loadedChart: (revision: Int, day: Date)?
 
     // MARK: - Initialization
     
@@ -46,10 +46,10 @@ final class StatisticsViewModel {
     
     // MARK: - Actions
     
-    func refreshPresentationSnapshot() async {
+    func refreshPresentationSnapshot(at date: Date = .now) async {
         guard !Task.isCancelled else { return }
         async let cards: Void = refreshOverview()
-        await refreshChartIfNeeded()
+        await refreshChartIfNeeded(at: date)
         await cards
     }
 
@@ -64,15 +64,16 @@ final class StatisticsViewModel {
         }
     }
 
-    private func refreshChartIfNeeded() async {
+    private func refreshChartIfNeeded(at date: Date) async {
         let revision = statisticsManager.statisticsRevision
-        guard revision != loadedStatisticsRevision else { return }
+        let day = Calendar.autoupdatingCurrent.startOfDay(for: date)
+        guard revision != loadedChart?.revision || day != loadedChart?.day else { return }
 
         let snapshots = await fetchAllPeriodsSnapshot()
         guard !Task.isCancelled else { return }
         statsCache = snapshots
         stats = snapshots[selectedPeriod] ?? []
-        loadedStatisticsRevision = revision
+        loadedChart = (revision, day)
     }
 
     private func fetchAllPeriodsSnapshot() async -> [StatPeriod: [DailyStatItem]] {
