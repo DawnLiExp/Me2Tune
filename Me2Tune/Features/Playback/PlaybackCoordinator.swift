@@ -360,7 +360,7 @@ final class PlaybackCoordinator {
 
         let wasCurrent = playbackStateManager.currentTrackID == removedTrack.id
         failedTrackRegistry.clear(removedTrack.id)
-        playbackStateManager.handlePlaylistTrackRemoved(removedTrackID: removedTrack.id, wasPlaying: wasCurrent)
+        playbackStateManager.handlePlaylistTrackRemoved(removedTrackID: removedTrack.id)
         if wasCurrent || playlistManager.isEmpty {
             stopAfterRemovingSelection(disableRemoteCommands: playlistManager.isEmpty)
             return
@@ -415,7 +415,6 @@ final class PlaybackCoordinator {
     func moveTrackInPlaylist(from source: Int, to destination: Int) throws(AppError) {
         guard !isPlaybackBlockedForTagSave else { return }
         try playlistManager.moveTrack(from: source, to: destination)
-        playbackStateManager.handlePlaylistTrackMoved(from: source, to: destination)
         if playbackStateManager.playingSource == .playlist { loadController.synchronizeOrder() }
     }
 

@@ -266,7 +266,10 @@ struct TrackTagServiceTests {
         let cleared = try await service.save(trackID: UUID(), baseline: baseline,
             patch: TagPatch(fields: fields.mapValues { _ in "" }))
         let after = try await service.read(url: url)
-        for key in fields.keys { #expect((after.fields[key]?.first ?? "").isEmpty) }
+        for key in fields.keys {
+            let value = after.fields[key]?.first ?? ""
+            #expect(value.isEmpty)
+        }
         try await service.finishSave(receipt: cleared)
     }
 

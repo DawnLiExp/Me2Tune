@@ -105,8 +105,6 @@ struct PlaybackStateManagerTests {
         #expect(manager.currentTrackIndex == nil)
         #expect(manager.playingSource == PlaybackStateManager.PlayingSource.playlist)
         #expect(manager.currentTrack == nil)
-        #expect(!manager.canGoPrevious)
-        #expect(!manager.canGoNext)
     }
     
     // MARK: - 播放源切换测试
@@ -164,33 +162,18 @@ struct PlaybackStateManagerTests {
     
     // MARK: - 计算属性测试
 
-    @Test("实际移动和删除后按当前 ID 派生索引与曲目")
-    func testCurrentTrackFollowsPlaylistMutations() throws {
+    @Test("移动选中曲目或其他曲目后，当前索引按 ID 跟随列表", arguments: [(1, 3, 3), (0, 2, 0), (3, 1, 2)])
+    func currentTrackFollowsPlaylistMove(from source: Int, to destination: Int, expectedIndex: Int) throws {
         let (manager, playlist, _, _) = try setupWithPlaylistTracks(count: 4)
-        defer { withExtendedLifetime(playlist) {} }
         manager.switchToPlaylist(selecting: 1)
         let current = try #require(manager.currentTrack)
 
-        try playlist.moveTrack(from: 1, to: 3)
-        manager.handlePlaylistTrackMoved(from: 1, to: 3)
+        try playlist.moveTrack(from: source, to: destination)
+
         #expect(manager.currentTrackID == current.id)
-        #expect(manager.currentTrackIndex == 3)
-        #expect(playlist.index(ofID: current.id) == 3)
+        #expect(manager.currentTrackIndex == expectedIndex)
         #expect(manager.currentTrack?.title == current.title)
-
-        let removed = try #require(playlist.track(at: 0))
-        try playlist.removeTrack(at: 0)
-        manager.handlePlaylistTrackRemoved(removedTrackID: removed.id, wasPlaying: false)
-        #expect(playlist.index(ofID: removed.id) == nil)
-        #expect(manager.currentTrackID == current.id)
-        #expect(manager.currentTrackIndex == 2)
-        #expect(manager.currentTrack?.metadataRevision == current.metadataRevision)
-
-        try playlist.removeTrack(at: 2)
-        manager.handlePlaylistTrackRemoved(removedTrackID: current.id, wasPlaying: true)
-        #expect(manager.currentTrackID == nil)
-        #expect(manager.currentTrackIndex == nil)
-        #expect(manager.currentTrack == nil)
+        #expect(playlist.index(ofID: current.id) == expectedIndex)
     }
 
     @Test("同 ID 元数据更新仍通知当前曲目的观察者", arguments: [false, true])
@@ -295,46 +278,6 @@ struct PlaybackStateManagerTests {
         #expect(manager.currentTrack == nil)
     }
     
-    @Test("canGoPrevious")
-    func testCanGoPrevious() throws {
-        let (manager, playlistManager, _, _) = try setupWithPlaylistTracks(count: 3)
-        _ = playlistManager
-        
-        manager.switchToPlaylist()
-        
-        // 索引 0 - 不能向前
-        manager.setCurrentIndex(0)
-        #expect(!manager.canGoPrevious)
-        
-        // 索引 1 - 可以向前
-        manager.setCurrentIndex(1)
-        #expect(manager.canGoPrevious)
-        
-        // 未设置索引 - 不能向前
-        manager.setCurrentIndex(nil)
-        #expect(!manager.canGoPrevious)
-    }
-    
-    @Test("canGoNext")
-    func testCanGoNext() throws {
-        let (manager, playlistManager, _, _) = try setupWithPlaylistTracks(count: 3)
-        _ = playlistManager
-        
-        manager.switchToPlaylist()
-        
-        // 索引 0 - 可以向后
-        manager.setCurrentIndex(0)
-        #expect(manager.canGoNext)
-        
-        // 最后一个索引 - 不能向后
-        manager.setCurrentIndex(2)
-        #expect(!manager.canGoNext)
-        
-        // 未设置索引 - 不能向后
-        manager.setCurrentIndex(nil)
-        #expect(!manager.canGoNext)
-    }
-    
     // MARK: - 索引管理测试
     
     @Test("设置当前索引")
@@ -382,62 +325,44 @@ struct PlaybackStateManagerTests {
         #expect(newManager.currentTrackIndex == 0)
     }
     
-    @Test("处理播放列表删除曲目 - 删除当前播放")
-    func testHandlePlaylistTrackRemovedCurrent() throws {
-        let (manager, playlistManager, _, _) = try setupWithPlaylistTracks(count: 3)
-        _ = playlistManager
-        
-        manager.switchToPlaylist()
-        manager.setCurrentIndex(1)
-        let removedTrackID = manager.currentTracks[1].id
-        
-        manager.handlePlaylistTrackRemoved(removedTrackID: removedTrackID, wasPlaying: true)
-        
-        #expect(manager.currentTrackIndex == nil)
+    @Test("移除选中曲目会清空选择，移除前后曲目只更新索引", arguments: [0, 1, 2])
+    func currentTrackFollowsPlaylistRemoval(at index: Int) throws {
+        let (manager, playlist, _, _) = try setupWithPlaylistTracks(count: 3)
+        defer { withExtendedLifetime(playlist) {} }
+        manager.switchToPlaylist(selecting: 1)
+        let current = try #require(manager.currentTrack)
+        let removed = try #require(playlist.track(at: index))
+
+        try playlist.removeTrack(at: index)
+        manager.handlePlaylistTrackRemoved(removedTrackID: removed.id)
+
+        #expect(playlist.index(ofID: removed.id) == nil)
+        if index == 1 {
+            #expect(manager.currentTrackID == nil)
+            #expect(manager.currentTrackIndex == nil)
+            #expect(manager.currentTrack == nil)
+        } else {
+            #expect(manager.currentTrackID == current.id)
+            #expect(manager.currentTrackIndex == (index == 0 ? 0 : 1))
+            #expect(manager.currentTrack?.metadataRevision == current.metadataRevision)
+        }
     }
-    
-    @Test("处理播放列表删除曲目 - 删除之前的曲目")
-    func testHandlePlaylistTrackRemovedBefore() throws {
-        let (manager, playlistManager, _, _) = try setupWithPlaylistTracks(count: 3)
-        _ = playlistManager
-        
-        manager.switchToPlaylist()
-        manager.setCurrentIndex(2)
-        let removedTrackID = manager.currentTracks[0].id
-        
-        manager.handlePlaylistTrackRemoved(removedTrackID: removedTrackID, wasPlaying: false)
-        
-        #expect(manager.currentTrackIndex == 2)
-    }
-    
-    @Test("处理播放列表删除曲目 - 删除之后的曲目")
-    func testHandlePlaylistTrackRemovedAfter() throws {
-        let (manager, playlistManager, _, _) = try setupWithPlaylistTracks(count: 3)
-        _ = playlistManager
-        
-        manager.switchToPlaylist()
-        manager.setCurrentIndex(0)
-        let removedTrackID = manager.currentTracks[2].id
-        
-        manager.handlePlaylistTrackRemoved(removedTrackID: removedTrackID, wasPlaying: false)
-        
-        #expect(manager.currentTrackIndex == 0)
-    }
-    
-    @Test("处理播放列表删除曲目 - 非播放列表源")
-    func testHandlePlaylistTrackRemovedWrongSource() throws {
-        let (manager, _, dataService, _) = try setupWithPlaylistTracks(count: 3)
-        
-        let (album, _) = createTestAlbum(name: "Album", trackCount: 2, dataService: dataService)
-        manager.switchToAlbum(album)
-        manager.setCurrentIndex(1)
-        
-        manager.handlePlaylistTrackRemoved(removedTrackID: UUID(), wasPlaying: false)
-        
-        // 应该不受影响
+
+    @Test("移动和移除播放列表中的共享曲目不影响专辑选曲")
+    func playlistChangesPreserveAlbumSelection() throws {
+        let (manager, playlist, _, _) = try setupWithPlaylistTracks(count: 3)
+        let album = Album(id: UUID(), name: "Shared tracks", folderURL: nil, tracks: playlist.tracks)
+        manager.switchToAlbum(album, selecting: 1)
+
+        try playlist.moveTrack(from: 1, to: 2)
         #expect(manager.currentTrackIndex == 1)
+        try playlist.removeTrack(at: 2)
+        manager.handlePlaylistTrackRemoved(removedTrackID: album.tracks[1].id)
+
+        #expect(manager.currentTrackIndex == 1)
+        #expect(manager.currentTrack?.id == album.tracks[1].id)
     }
-    
+
     @Test("处理播放列表清空")
     func testHandlePlaylistCleared() throws {
         let (manager, playlistManager, _, _) = try setupWithPlaylistTracks(count: 3)
@@ -465,59 +390,6 @@ struct PlaybackStateManagerTests {
         // 应该不受影响
         #expect(manager.currentTrackIndex == 1)
         #expect(manager.currentTracks.count == 2)
-    }
-    
-    @Test("处理播放列表移动曲目 - 移动当前播放")
-    func testHandlePlaylistTrackMovedCurrent() throws {
-        let (manager, playlistManager, _, _) = try setupWithPlaylistTracks(count: 4)
-        _ = playlistManager
-        
-        manager.switchToPlaylist()
-        manager.setCurrentIndex(1)
-        
-        manager.handlePlaylistTrackMoved(from: 1, to: 3)
-        
-        #expect(manager.currentTrackIndex == 1)
-    }
-    
-    @Test("处理播放列表移动曲目 - 从前往后移")
-    func testHandlePlaylistTrackMovedBeforeToCurrent() throws {
-        let (manager, playlistManager, _, _) = try setupWithPlaylistTracks(count: 4)
-        _ = playlistManager
-        
-        manager.switchToPlaylist()
-        manager.setCurrentIndex(2)
-        
-        manager.handlePlaylistTrackMoved(from: 0, to: 2)
-        
-        #expect(manager.currentTrackIndex == 2)
-    }
-    
-    @Test("处理播放列表移动曲目 - 从后往前移")
-    func testHandlePlaylistTrackMovedAfterToCurrent() throws {
-        let (manager, playlistManager, _, _) = try setupWithPlaylistTracks(count: 4)
-        _ = playlistManager
-        
-        manager.switchToPlaylist()
-        manager.setCurrentIndex(1)
-        
-        manager.handlePlaylistTrackMoved(from: 3, to: 1)
-        
-        #expect(manager.currentTrackIndex == 1)
-    }
-    
-    @Test("处理播放列表移动曲目 - 非播放列表源")
-    func testHandlePlaylistTrackMovedWrongSource() throws {
-        let (manager, _, dataService, _) = try setupWithPlaylistTracks(count: 3)
-        
-        let (album, _) = createTestAlbum(name: "Album", trackCount: 2, dataService: dataService)
-        manager.switchToAlbum(album)
-        manager.setCurrentIndex(1)
-        
-        manager.handlePlaylistTrackMoved(from: 0, to: 2)
-        
-        // 应该不受影响
-        #expect(manager.currentTrackIndex == 1)
     }
     
     // MARK: - 状态持久化测试

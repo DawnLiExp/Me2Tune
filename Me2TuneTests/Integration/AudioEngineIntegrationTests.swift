@@ -75,8 +75,7 @@ struct AudioEngineIntegrationTests {
         let data = try createTestDataService()
         let core = AudioPlayerCore()
         let coordinator = makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
-            dataService: data, statisticsManager: EngineTestStatistics(), playerCore: core,
-            defaults: try #require(UserDefaults(suiteName: "FirstPlayEngine.\(UUID())")))
+            dataService: data, statisticsManager: EngineTestStatistics(), playerCore: core)
         defer { core.prepareForTrackSwitch() }
         let result = await coordinator.addTracksToPlaylist(urls: tracks.map(\.url))
         try #require(result.newTracksCount == 3)
@@ -199,8 +198,7 @@ struct AudioEngineIntegrationTests {
         let core = AudioPlayerCore()
         let collection = CollectionManager(dataService: data)
         let coordinator = makeTestPlaybackCoordinator(collectionManager: collection,
-            dataService: data, statisticsManager: EngineTestStatistics(), playerCore: core,
-            defaults: try #require(UserDefaults(suiteName: "TagSaveEngine.\(UUID())")), artworkProvider: cache)
+            dataService: data, statisticsManager: EngineTestStatistics(), playerCore: core, artworkProvider: cache)
         coordinator.playPlaylistTrack(at: 0)
         defer { core.prepareForTrackSwitch() }
         try #require(await waitUntil { coordinator.isPlaying })
@@ -217,8 +215,9 @@ struct AudioEngineIntegrationTests {
         let receipt = try await service.save(trackID: next.id, baseline: snapshot,
             patch: TagPatch(fields: ["TITLE": "Saved while queued"], artworkChanged: true, artwork: jpeg))
         let saved = try await service.readLibraryMetadata(url: url)
+        let lyrics = LyricsCacheService(cacheDirectory: url.deletingLastPathComponent().appending(path: "lyrics"))
         let synchronizer = TagMetadataSynchronizer(store: LibraryStore(dataService: data), collectionManager: collection,
-                                                 playback: coordinator, artworkProvider: cache)
+                                                 playback: coordinator, artworkProvider: cache, lyricsCache: lyrics)
         try await synchronizer.synchronize(id: next.id, snapshot: saved)
         try await service.finishSave(receipt: receipt)
         coordinator.endTagSave()
@@ -265,8 +264,7 @@ struct AudioEngineIntegrationTests {
         let data = try createTestDataService()
         let core = AudioPlayerCore()
         let coordinator = makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
-            dataService: data, statisticsManager: EngineTestStatistics(), playerCore: core,
-            defaults: try #require(UserDefaults(suiteName: "LyricSeeking.\(UUID())")))
+            dataService: data, statisticsManager: EngineTestStatistics(), playerCore: core)
         #expect(!coordinator.canSeek)
         coordinator.playAlbum(Album(id: UUID(), name: "Lyrics", folderURL: nil, tracks: [track]))
         defer { core.prepareForTrackSwitch() }

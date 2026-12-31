@@ -473,11 +473,12 @@ struct CollectionManagerTests {
         #expect(!collection.albums.contains { $0.folderURL == failures.first?.folder })
         #expect(unrelated.name == "Pending" && data.modelContext.hasChanges)
         let fresh = try createSQLiteTestDataService(at: store)
-        #expect(try fresh.albumCount() == 3)
-        #expect(fresh.findAlbum(byStableId: unrelated.stableId)?.name == "Original")
+        let saved = try fresh.fetchAlbums()
+        #expect(saved.count == 3)
+        #expect(saved.first { $0.stableId == unrelated.stableId }?.name == "Original")
         let retry = await collection.addAlbum(from: library)
         #expect(retry.isEmpty)
-        #expect(try fresh.albumCount() == 4)
+        #expect(try fresh.fetchAlbums().count == 4)
         #expect(Set(collection.albums.map(\.id)).count == 4)
     }
 

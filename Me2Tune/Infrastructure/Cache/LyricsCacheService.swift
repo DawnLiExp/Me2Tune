@@ -31,11 +31,12 @@ actor LyricsCacheService {
         revisions[url] = UUID()
         let hash = cacheKey(audioURL: url)
         var metadata = loadMetadata()
+        let previousCount = metadata.entries.count
         for entry in metadata.entries where entry.urlHash == hash {
             try? FileManager.default.removeItem(at: cacheDirectory.appendingPathComponent("\(entry.fileName).lrc"))
         }
         metadata.entries.removeAll { $0.urlHash == hash }
-        saveMetadata(metadata)
+        if metadata.entries.count != previousCount { saveMetadata(metadata) }
     }
     
     // MARK: - Types

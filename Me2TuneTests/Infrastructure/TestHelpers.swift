@@ -85,14 +85,9 @@ extension TestDataServiceProxy {
     func fetch<T: PersistentModel>(_ descriptor: FetchDescriptor<T>) throws(AppError) -> [T] { try base.fetch(descriptor) }
     func fetchCount(_ descriptor: FetchDescriptor<some PersistentModel>) throws(AppError) -> Int { try base.fetchCount(descriptor) }
     func save() throws(AppError) { try base.save() }
-    func findTrack(byURL url: String) -> SDTrack? { base.findTrack(byURL: url) }
-    func findTrack(byStableId id: UUID) -> SDTrack? { base.findTrack(byStableId: id) }
     func fetchPlaylistTracks() throws(AppError) -> [SDTrack] { try base.fetchPlaylistTracks() }
-    func playlistTrackCount() throws(AppError) -> Int { try base.playlistTrackCount() }
     func fetchAlbums() throws(AppError) -> [SDAlbum] { try base.fetchAlbums() }
-    func findAlbum(byFolderURL url: String) -> SDAlbum? { base.findAlbum(byFolderURL: url) }
     func findAlbum(byStableId id: UUID) -> SDAlbum? { base.findAlbum(byStableId: id) }
-    func albumCount() throws(AppError) -> Int { try base.albumCount() }
 }
 
 @MainActor

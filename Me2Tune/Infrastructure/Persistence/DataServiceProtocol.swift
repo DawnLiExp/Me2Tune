@@ -21,20 +21,11 @@ protocol DataServiceProtocol {
     func fetchCount(_ descriptor: FetchDescriptor<some PersistentModel>) throws(AppError) -> Int
     func save() throws(AppError)
     
-    // MARK: - Track Operations
-    
-    func findTrack(byURL urlString: String) -> SDTrack?
-    func findTrack(byStableId id: UUID) -> SDTrack?
+    // MARK: - Library Queries
+
     func fetchPlaylistTracks() throws(AppError) -> [SDTrack]
-    func playlistTrackCount() throws(AppError) -> Int
-    
-    // MARK: - Album Operations
-    
     func fetchAlbums() throws(AppError) -> [SDAlbum]
-    func findAlbum(byFolderURL urlString: String) -> SDAlbum?
     func findAlbum(byStableId id: UUID) -> SDAlbum?
-    func albumCount() throws(AppError) -> Int
-    
 }
 
 extension DataServiceProtocol {

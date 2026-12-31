@@ -149,59 +149,18 @@ final class DataService: DataServiceProtocol {
         try await LibrarySnapshotReader.overview(in: modelContainer, loaded: loaded)
     }
 
-    // MARK: - Track Operations
-
-    func findTrack(byURL urlString: String) -> SDTrack? {
-        var descriptor = FetchDescriptor<SDTrack>(
-            predicate: #Predicate { $0.urlString == urlString }
-        )
-        descriptor.fetchLimit = 1
-        return try? modelContext.fetch(descriptor).first
-    }
-
-    func findTrack(byStableId id: UUID) -> SDTrack? {
-        var descriptor = FetchDescriptor<SDTrack>(
-            predicate: #Predicate { $0.stableId == id }
-        )
-        descriptor.fetchLimit = 1
-        return try? modelContext.fetch(descriptor).first
-    }
+    // MARK: - Library Queries
 
     func fetchPlaylistTracks() throws(AppError) -> [SDTrack] {
         let descriptor = FetchDescriptor<SDTrack>(
             predicate: #Predicate { $0.isInPlaylist == true },
             sortBy: [SortDescriptor(\.playlistOrder), SortDescriptor(\.stableId)]
         )
-        do {
-            return try modelContext.fetch(descriptor)
-        } catch {
-            throw AppError.swiftDataFailed(underlying: error)
-        }
+        return try fetch(descriptor)
     }
-
-    func playlistTrackCount() throws(AppError) -> Int {
-        let descriptor = FetchDescriptor<SDTrack>(
-            predicate: #Predicate { $0.isInPlaylist == true }
-        )
-        do {
-            return try modelContext.fetchCount(descriptor)
-        } catch {
-            throw AppError.swiftDataFailed(underlying: error)
-        }
-    }
-
-    // MARK: - Album Operations
 
     func fetchAlbums() throws(AppError) -> [SDAlbum] {
         try fetch(LibrarySnapshotReader.orderedAlbums)
-    }
-
-    func findAlbum(byFolderURL urlString: String) -> SDAlbum? {
-        var descriptor = FetchDescriptor<SDAlbum>(
-            predicate: #Predicate { $0.folderURLString == urlString }
-        )
-        descriptor.fetchLimit = 1
-        return try? modelContext.fetch(descriptor).first
     }
 
     func findAlbum(byStableId id: UUID) -> SDAlbum? {
@@ -210,14 +169,5 @@ final class DataService: DataServiceProtocol {
         )
         descriptor.fetchLimit = 1
         return try? modelContext.fetch(descriptor).first
-    }
-
-    func albumCount() throws(AppError) -> Int {
-        let descriptor = FetchDescriptor<SDAlbum>(predicate: nil as Predicate<SDAlbum>?)
-        do {
-            return try modelContext.fetchCount(descriptor)
-        } catch {
-            throw AppError.swiftDataFailed(underlying: error)
-        }
     }
 }

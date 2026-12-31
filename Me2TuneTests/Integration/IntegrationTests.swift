@@ -15,27 +15,19 @@ import Testing
 struct DataServicesIntegrationTests {
     
     @Test("PlaylistManager + DataService 集成")
-    func testPlaylistManagerIntegration() async throws {
-        // Arrange - 共享同一个 DataService
+    func testPlaylistManagerIntegration() throws {
         let dataService = try createTestDataService()
-        _ = PlaylistManager(dataService: dataService)
-        
-        // Act - 通过 DataService 直接添加歌曲到播放列表
         let track = SDTrack.makeSample(title: "Integration Test")
         dataService.insert(track)
         try dataService.save()
-        
-        // 将歌曲加入播放列表
+        #expect(PlaylistManager(dataService: dataService).isEmpty)
+
         track.isInPlaylist = true
         track.playlistOrder = 0
         try dataService.save()
-        
-        // Assert - 通过 DataService 验证
-        let count = try dataService.playlistTrackCount()
-        #expect(count == 1)
-        
-        let tracks = try dataService.fetchPlaylistTracks()
-        #expect(tracks.first?.title == "Integration Test")
+
+        let playlist = PlaylistManager(dataService: dataService)
+        #expect(playlist.tracks.map(\.title) == ["Integration Test"])
     }
     
     @Test("StatisticsManager + DataService 集成")
@@ -60,7 +52,6 @@ struct DataServicesIntegrationTests {
     func testSharedDataService() async throws {
         // Arrange - 使用同一个 DataService
         let dataService = try createTestDataService()
-        _ = PlaylistManager(dataService: dataService)
         let statsManager = StatisticsManager(dataService: dataService)
         
         // Act - 添加歌曲并播放
@@ -72,10 +63,10 @@ struct DataServicesIntegrationTests {
         await statsManager.incrementTodayPlayCount()
         
         // Assert - 验证两者都能访问同一数据库
-        let trackCount = try dataService.playlistTrackCount()
+        let playlist = PlaylistManager(dataService: dataService)
         let stats = await statsManager.fetchRecentStatistics(days: 1)
         
-        #expect(trackCount == 1)
+        #expect(playlist.tracks.map(\.id) == [track.stableId])
         #expect(stats.first?.playCount == 1)
     }
 }

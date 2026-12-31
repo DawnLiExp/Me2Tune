@@ -191,8 +191,14 @@ extension FileMetadataReaderTests {
         let cache = LyricsCacheService(cacheDirectory: root)
         let old = await cache.revision(for: url)
         await cache.invalidate(url: url)
-        let lyrics = await Lyrics.fromText("old lyrics", trackName: "test", artistName: "test", albumName: nil, duration: 1)
+        #expect(!FileManager.default.fileExists(atPath: root.appending(path: "cache_metadata.json").path))
+        let lyrics = Lyrics.fromText("old lyrics", trackName: "test", artistName: "test", albumName: nil, duration: 1)
         await cache.saveLyrics(lyrics, audioURL: url, revision: old)
+        #expect(await cache.getCachedLyrics(audioURL: url) == nil)
+        let revision = await cache.revision(for: url)
+        await cache.saveLyrics(lyrics, audioURL: url, revision: revision)
+        #expect(await cache.getCachedLyrics(audioURL: url) != nil)
+        await cache.invalidate(url: url)
         #expect(await cache.getCachedLyrics(audioURL: url) == nil)
     }
 }

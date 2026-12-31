@@ -118,8 +118,7 @@ struct PlaylistManagerTests {
             #expect(dbTracks[0].playlistOrder == 1)
         }
         
-        let sdTrack1 = dataService.findTrack(byURL: file1.absoluteString)
-        #expect(sdTrack1 == nil || sdTrack1?.isInPlaylist == false, "Removed track should either be deleted or marked not in playlist")
+        #expect(try dataService.findTracks(byURLs: [file1.absoluteString]).isEmpty)
     }
 
     @Test("删除后保留空位，追加使用末尾排序号，局部拖动与重开保持顺序")
@@ -146,7 +145,7 @@ struct PlaylistManagerTests {
         #expect(stored.map(\.playlistOrder) == [1, 3, 4, 5, 6])
         #expect(stored.map(\.stableId) == manager.tracks.map(\.id))
         try PlaylistManager(dataService: reopened).clearAll()
-        #expect(try createSQLiteTestDataService(at: store).playlistTrackCount() == 0)
+        #expect(try createSQLiteTestDataService(at: store).fetchPlaylistTracks().isEmpty)
     }
 
     @Test("旧列表仅在首次拖动成功后整理重复或缺失的排序号", arguments: [false, true])
@@ -672,7 +671,7 @@ extension PlaylistManagerTests {
         #expect(result.existingTrackIndices == (clearAll ? [:] : [urls[1]: 0]))
         #expect(manager.tracks.map(\.url) == (clearAll ? [urls[2]] : [urls[1], urls[2]]))
         #expect(!manager.isLoading && manager.loadingCount == 0)
-        #expect(service.findTrack(byURL: urls[0].absoluteString) == nil)
+        #expect(try service.findTracks(byURLs: [urls[0].absoluteString]).isEmpty)
         #expect(try service.fetchPlaylistTracks().map(\.stableId) == manager.tracks.map(\.id))
     }
 

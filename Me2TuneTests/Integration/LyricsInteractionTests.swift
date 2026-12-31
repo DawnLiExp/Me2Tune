@@ -117,8 +117,7 @@ private final class LyricsInteractionFixture {
         let data = try createTestDataService()
         let core = LyricsInteractionCore()
         let coordinator = makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
-            dataService: data, playerCore: core,
-            defaults: try #require(UserDefaults(suiteName: "LyricsInteraction.\(UUID())")))
+            dataService: data, playerCore: core)
         let viewModel = PlayerViewModel(coordinator: coordinator)
         let state = LyricsWindowState()
         state.isVisible = true

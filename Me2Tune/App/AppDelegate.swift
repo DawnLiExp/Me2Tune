@@ -57,26 +57,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Run before AppKit dismisses modal SwiftUI sheets and clears their editing state.
-    func requestQuit(reply: @escaping (Bool) -> Void = { _ in }) {
-        guard let editor = tagEditor else { reply(true); NSApp.terminate(nil); return }
-        editor.requestTermination { [weak editor] allowed in
+    func requestQuit(prepare: @escaping () -> Bool = { true }, reply: @escaping (Bool) -> Void = { _ in }) {
+        let finish: (Bool) -> Void = { [weak tagEditor] approved in
+            let allowed = approved && prepare()
             reply(allowed)
             guard allowed else { return }
-            editor?.editingWindow?.preventsApplicationTerminationWhenModal = false
+            tagEditor?.editingWindow?.preventsApplicationTerminationWhenModal = false
             NSApp.terminate(nil)
         }
+        if let tagEditor { tagEditor.requestTermination(reply: finish) }
+        else { finish(true) }
+    }
+
+    func requestRestart(reset database: DataService? = nil) {
+        requestQuit(prepare: {
+            do {
+                try database?.resetDatabase()
+            } catch {
+                let alert = NSAlert(error: error)
+                alert.messageText = String(localized: "settings_reset_db_failed")
+                alert.informativeText = error.localizedDescription
+                alert.runModal()
+                return false
+            }
+
+            // LaunchServices disallows a second instance. Wait for this process to exit.
+            let task = Process()
+            task.executableURL = URL(filePath: "/bin/sh")
+            task.arguments = ["-c", #"while kill -0 "$1" 2>/dev/null; do sleep 0.1; done; exec /usr/bin/open "$2""#,
+                              "restart", String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath]
+            do {
+                try task.run()
+                return true
+            } catch {
+                NSAlert(error: error).runModal()
+                return false
+            }
+        })
     }
 
     @objc private func handleQuitEvent(_ event: NSAppleEventDescriptor, withReplyEvent reply: NSAppleEventDescriptor) {
         let manager = NSAppleEventManager.shared()
         guard let suspension = manager.suspendCurrentAppleEvent() else { requestQuit(); return }
-        requestQuit { allowed in
+        requestQuit(reply: { allowed in
             if !allowed {
                 manager.replyAppleEvent(forSuspensionID: suspension).setParam(
                     NSAppleEventDescriptor(int32: Int32(userCanceledErr)), forKeyword: AEKeyword(keyErrorNumber))
             }
             manager.resume(withSuspensionID: suspension)
-        }
+        })
     }
 
     func applicationWillTerminate(_ notification: Notification) {

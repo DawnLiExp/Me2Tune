@@ -5,13 +5,12 @@
 //  Settings interface - Features/Appearance/Statistics/About
 //
 
-import OSLog
 import SwiftUI
-
-private let logger = Logger.persistence
 
 struct SettingsView: View {
     @State private var isWindowPresented = false
+    private let restartApp: () -> Void
+    private let resetDatabase: () -> Void
 
     private enum SettingsTab: CaseIterable, Identifiable {
         case features
@@ -79,7 +78,6 @@ struct SettingsView: View {
     
     @State private var statisticsViewModel: StatisticsViewModel
     @State private var showResetConfirmation = false
-    @State private var resetError: String?
 
     @AppStorage("CleanMode") private var cleanMode = false
     @AppStorage("nowPlayingEnabled") private var nowPlayingEnabled = true
@@ -88,8 +86,10 @@ struct SettingsView: View {
     @AppStorage("glowBreathingRate") private var glowBreathingRate = GlowBreathingRate.medium.rawValue
     @AppStorage("glowBreathingIntensity") private var glowBreathingIntensity = GlowBreathingIntensity.medium.rawValue
     
-    init(statisticsViewModel: StatisticsViewModel) {
+    init(statisticsViewModel: StatisticsViewModel, restartApp: @escaping () -> Void, resetDatabase: @escaping () -> Void) {
         _statisticsViewModel = State(initialValue: statisticsViewModel)
+        self.restartApp = restartApp
+        self.resetDatabase = resetDatabase
     }
 
     var body: some View {
@@ -149,9 +149,6 @@ struct SettingsView: View {
         } message: {
             Text("theme_change_message")
         }
-        .alert("settings_reset_db_failed", isPresented: Binding(
-            get: { resetError != nil }, set: { if !$0 { resetError = nil } }
-        )) { Button("ok") { resetError = nil } } message: { Text(resetError ?? "") }
     }
     
     // MARK: - Custom Tab Bar
@@ -623,26 +620,6 @@ struct SettingsView: View {
         }
     }
 
-    private func resetDatabase() {
-        do {
-            try DataService.shared.resetDatabase()
-            restartApp()
-        } catch {
-            logger.error("Database reset failed: \(error)")
-            resetError = error.localizedDescription
-        }
-    }
-    
-    private func restartApp() {
-        let task = Process()
-        task.launchPath = "/bin/sh"
-        task.arguments = ["-c", "sleep 0.5; open '\(Bundle.main.bundlePath)'"]
-        task.launch()
-        
-        NSApp.terminate(nil)
-    }
-    
-
 }
 
 // MARK: - HelpPopoverButton
@@ -688,5 +665,5 @@ private struct HelpPopoverButton: View {
     SettingsView(statisticsViewModel: StatisticsViewModel(
         readOverview: DataService.shared.fetchLibraryOverview,
         statisticsManager: StatisticsManager()
-    ))
+    ), restartApp: {}, resetDatabase: {})
 }

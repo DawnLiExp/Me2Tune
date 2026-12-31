@@ -40,13 +40,13 @@ struct TagEditorModelTests {
         record.isInPlaylist = true; record.playlistOrder = 7
         data.insert(record); try data.save()
         let manager = CollectionManager(dataService: data)
-        let coordinator = makeTestPlaybackCoordinator(collectionManager: manager, dataService: data, playerCore: core,
-            defaults: try #require(UserDefaults(suiteName: "TagEditorTest-\(UUID())")))
+        let coordinator = makeTestPlaybackCoordinator(collectionManager: manager, dataService: data, playerCore: core)
         let player = PlayerViewModel(coordinator: coordinator)
         while player.restorationPhase != .completed { await Task.yield() }
         let service = TrackTagService(recoveryURL: dir.appendingPathComponent("recovery.json"), beforeStage: stage ?? { _ in })
+        let lyrics = LyricsCacheService(cacheDirectory: dir.appending(path: "lyrics"))
         let synchronizer = TagMetadataSynchronizer(store: LibraryStore(dataService: data), collectionManager: manager,
-                                                 playback: coordinator, artworkProvider: TestPlaybackArtwork())
+                                                 playback: coordinator, artworkProvider: TestPlaybackArtwork(), lyricsCache: lyrics)
         let model = TagEditorModel(track: record.toAudioTrack(), player: player, synchronizer: synchronizer, service: service)
         if loadImmediately { await model.load() }
         return (model, data, record, dir)
@@ -323,7 +323,7 @@ struct TagEditorModelTests {
         }
     }
 
-    @Test("The app quit entry checks the draft before starting native termination")
+    @Test("Cancelling an unsaved draft prevents restart preparation and quitting")
     func quitEntryProtectsDraft() async throws {
         let (model, _, _, dir) = try await setup()
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -332,12 +332,20 @@ struct TagEditorModelTests {
         model.draft[.title] = "未保存的修改"
         var dismissed = false
         model.onDismiss = { dismissed = true }
-        delegate.requestQuit()
+        var prepared = false
+        var quitReply: Bool?
+        delegate.requestQuit(prepare: { prepared = true; return false }, reply: { quitReply = $0 })
         #expect(model.showUnsavedPrompt)
         #expect(!dismissed)
+        #expect(!prepared)
         model.cancelClose()
         #expect(model.isDirty)
         #expect(!dismissed)
+        #expect(!prepared && quitReply == false)
+        quitReply = nil
+        delegate.requestQuit(prepare: { prepared = true; return false }, reply: { quitReply = $0 })
+        model.discardAndClose()
+        #expect(prepared && quitReply == false)
     }
 
     @Test("Repeated quit requests resolve the earlier caller and keep the draft")

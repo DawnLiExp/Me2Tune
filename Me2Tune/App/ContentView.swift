@@ -301,51 +301,10 @@ struct ContentView: View {
     // MARK: - Drag & Drop
     
     private func handleDrop(providers: [NSItemProvider]) -> Bool {
-        Task { @MainActor in
-            var urls: [URL] = []
-            
-            for provider in providers {
-                guard provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) else {
-                    continue
-                }
-                
-                do {
-                    let item = try await provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier)
-                    
-                    if let url = item as? URL {
-                        urls.append(url)
-                    } else if let data = item as? Data,
-                              let string = String(data: data, encoding: .utf8)
-                    {
-                        if let url = URL(string: string) {
-                            urls.append(url)
-                        } else {
-                            let url = URL(fileURLWithPath: string)
-                            urls.append(url)
-                        }
-                    } else if let string = item as? String {
-                        if let url = URL(string: string) {
-                            urls.append(url)
-                        } else {
-                            let url = URL(fileURLWithPath: string)
-                            urls.append(url)
-                        }
-                    }
-                } catch {
-                    continue
-                }
-            }
-            
-            if selectedTab == .playlist {
-                handlePlaylistDrop(urls)
-            } else {
-                handleCollectionsDrop(urls)
-            }
-        }
-        
-        return true
+        let receive = selectedTab == .playlist ? handlePlaylistDrop : handleCollectionsDrop
+        return FileOnlyDropDelegate(onFilesDrop: receive).performDrop(providers: providers)
     }
-    
+
     private func handlePlaylistDrop(_ urls: [URL]) {
         Task { @MainActor in
             LibraryErrorAlert.report(await playerViewModel.addTracksToPlaylist(urls: urls))

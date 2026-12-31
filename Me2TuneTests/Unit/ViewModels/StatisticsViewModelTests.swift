@@ -151,7 +151,7 @@ struct StatisticsViewModelTests {
         window.isReleasedWhenClosed = false
         window.alphaValue = 0
         defer { window.close() }
-        window.contentView = NSHostingView(rootView: SettingsView(statisticsViewModel: model))
+        window.contentView = NSHostingView(rootView: SettingsView(statisticsViewModel: model, restartApp: {}, resetDatabase: {}))
         window.orderBack(nil)
         window.displayIfNeeded()
         try await Task.sleep(for: .milliseconds(150))

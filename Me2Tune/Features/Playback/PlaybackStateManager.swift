@@ -26,8 +26,6 @@ final class PlaybackStateManager {
         case album(UUID)
     }
 
-    typealias RepeatMode = Me2Tune.RepeatMode
-
     // MARK: - Private Properties
 
     private let sessionStore: PlaybackSessionStore
@@ -73,16 +71,6 @@ final class PlaybackStateManager {
         case .album:
             return currentAlbumSnapshot?.tracks[safe: index]
         }
-    }
-
-    var canGoPrevious: Bool {
-        guard let index = currentTrackIndex else { return false }
-        return index > 0
-    }
-
-    var canGoNext: Bool {
-        guard let index = currentTrackIndex else { return false }
-        return index < currentTracks.count - 1
     }
 
     // MARK: - Initialization
@@ -147,12 +135,8 @@ final class PlaybackStateManager {
 
     // MARK: - Playlist Updates Handling
 
-    func handlePlaylistTrackRemoved(removedTrackID: UUID, wasPlaying _: Bool) {
-        guard playingSource == .playlist else {
-            return
-        }
-
-        if currentTrackID == removedTrackID {
+    func handlePlaylistTrackRemoved(removedTrackID: UUID) {
+        if playingSource == .playlist, currentTrackID == removedTrackID {
             currentTrackID = nil
         }
     }
@@ -160,12 +144,6 @@ final class PlaybackStateManager {
     func handlePlaylistCleared() {
         if playingSource == .playlist {
             currentTrackID = nil
-        }
-    }
-
-    func handlePlaylistTrackMoved(from _: Int, to _: Int) {
-        guard playingSource == .playlist else {
-            return
         }
     }
 

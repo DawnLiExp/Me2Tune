@@ -24,8 +24,7 @@ struct PlaybackCoordinatorTests {
             collectionManager: collectionManager,
             dataService: dataService,
             statisticsManager: statistics,
-            playerCore: playerCore,
-            defaults: try #require(UserDefaults(suiteName: "Me2TuneCoordinatorTests.\(UUID())"))
+            playerCore: playerCore
         )
 
         let tracks = makeTracks(count: 3)
@@ -53,8 +52,7 @@ struct PlaybackCoordinatorTests {
             collectionManager: collectionManager,
             dataService: dataService,
             statisticsManager: statistics,
-            playerCore: playerCore,
-            defaults: try #require(UserDefaults(suiteName: "Me2TuneCoordinatorTests.\(UUID())"))
+            playerCore: playerCore
         )
 
         let tracks = makeTracks(count: 1)
@@ -81,8 +79,7 @@ struct PlaybackCoordinatorTests {
             collectionManager: collectionManager,
             dataService: dataService,
             statisticsManager: statistics,
-            playerCore: playerCore,
-            defaults: try #require(UserDefaults(suiteName: "Me2TuneCoordinatorTests.\(UUID())"))
+            playerCore: playerCore
         )
 
         let tracks = makeTracks(count: 2)
@@ -108,8 +105,7 @@ struct PlaybackCoordinatorTests {
             collectionManager: collectionManager,
             dataService: dataService,
             statisticsManager: statistics,
-            playerCore: playerCore,
-            defaults: try #require(UserDefaults(suiteName: "Me2TuneCoordinatorTests.\(UUID())"))
+            playerCore: playerCore
         )
 
         let tracks = makeTracks(count: 3)
@@ -145,8 +141,7 @@ struct PlaybackCoordinatorTests {
             collectionManager: collectionManager,
             dataService: dataService,
             statisticsManager: statistics,
-            playerCore: playerCore,
-            defaults: try #require(UserDefaults(suiteName: "Me2TuneCoordinatorTests.\(UUID())"))
+            playerCore: playerCore
         )
 
         let trackA = AudioTrack(
@@ -202,8 +197,7 @@ struct PlaybackCoordinatorTests {
             collectionManager: collectionManager,
             dataService: dataService,
             statisticsManager: statistics,
-            playerCore: playerCore,
-            defaults: try #require(UserDefaults(suiteName: "Me2TuneCoordinatorTests.\(UUID())"))
+            playerCore: playerCore
         )
 
         coordinator.playPlaylistTrack(at: 0)
@@ -238,8 +232,7 @@ struct PlaybackCoordinatorTests {
             collectionManager: collectionManager,
             dataService: dataService,
             statisticsManager: statistics,
-            playerCore: playerCore,
-            defaults: try #require(UserDefaults(suiteName: "Me2TuneCoordinatorTests.\(UUID())"))
+            playerCore: playerCore
         )
 
         let track = AudioTrack(
@@ -314,9 +307,12 @@ struct PlaybackCoordinatorTests {
         let expectedID: UUID
         if editTags {
             expectedID = successor.id
+            let lyrics = LyricsCacheService(cacheDirectory: url.deletingLastPathComponent().appending(path: "lyrics"))
+            let revision = await lyrics.revision(for: url)
             let synchronizer = TagMetadataSynchronizer(store: LibraryStore(dataService: data), collectionManager: collection,
-                                                     playback: coordinator, artworkProvider: cover)
+                                                     playback: coordinator, artworkProvider: cover, lyricsCache: lyrics)
             try await synchronizer.synchronize(id: successor.id, snapshot: tags.readLibraryMetadata(url: url))
+            #expect(await lyrics.revision(for: url) != revision)
             #expect(coordinator.playbackStateManager.currentTrack?.metadataRevision != successor.metadataRevision)
         } else {
             expectedID = other[1].id
@@ -341,8 +337,7 @@ struct PlaybackCoordinatorTests {
             collectionManager: collectionManager,
             dataService: dataService,
             statisticsManager: statistics,
-            playerCore: playerCore,
-            defaults: try #require(UserDefaults(suiteName: "Me2TuneCoordinatorTests.\(UUID())"))
+            playerCore: playerCore
         )
 
         let tracks = [
@@ -605,8 +600,7 @@ struct PlaybackCoordinatorTests {
         let core = MockAudioPlayerCore()
         let collection = CollectionManager(dataService: readOnly)
         let coordinator = makeTestPlaybackCoordinator(collectionManager: collection, dataService: readOnly,
-            statisticsManager: MockStatisticsManager(), playerCore: core,
-            defaults: try #require(UserDefaults(suiteName: "ReadOnlyPlaylist.\(UUID())")))
+            statisticsManager: MockStatisticsManager(), playerCore: core)
         coordinator.playPlaylistTrack(at: 0)
         try #require(await waitUntil { coordinator.isPlaying })
         let original = coordinator.playlistManager.tracks
@@ -630,7 +624,7 @@ struct PlaybackCoordinatorTests {
         #expect(coordinator.isPlaying && core.getCurrentPlaybackTime() == 15)
         #expect(coordinator.playbackStateManager.currentTrackID == album.tracks[1].id)
         #expect(collection.albums.map(\.id) == [album.id])
-        #expect(try writable.albumCount() == 1)
+        #expect(try writable.fetchAlbums().count == 1)
     }
 
     @Test("切歌等待时排序通过 ID 提交，连续下一首仅最后请求生效")

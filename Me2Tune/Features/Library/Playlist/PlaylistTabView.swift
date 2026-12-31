@@ -229,7 +229,7 @@ struct TrackDropDelegate: DropDelegate {
         dropTargetIndex = nil
         
         if info.hasItemsConforming(to: [.fileURL]) {
-            return handleFilesDrop(info: info)
+            return FileOnlyDropDelegate(onFilesDrop: onFilesDrop).performDrop(info: info)
         } else if let from = draggingIndex {
             draggingIndex = nil
             guard from != targetIndex else { return false }
@@ -247,50 +247,6 @@ struct TrackDropDelegate: DropDelegate {
             return DropProposal(operation: .move)
         }
     }
-    
-    private func handleFilesDrop(info: DropInfo) -> Bool {
-        let providers = info.itemProviders(for: [.fileURL])
-        
-        Task { @MainActor in
-            var urls: [URL] = []
-            
-            for provider in providers {
-                guard provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) else {
-                    continue
-                }
-                
-                do {
-                    let item = try await provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier)
-                    
-                    if let url = item as? URL {
-                        urls.append(url)
-                    } else if let data = item as? Data,
-                              let string = String(data: data, encoding: .utf8)
-                    {
-                        if let url = URL(string: string) {
-                            urls.append(url)
-                        } else {
-                            let url = URL(fileURLWithPath: string)
-                            urls.append(url)
-                        }
-                    } else if let string = item as? String {
-                        if let url = URL(string: string) {
-                            urls.append(url)
-                        } else {
-                            let url = URL(fileURLWithPath: string)
-                            urls.append(url)
-                        }
-                    }
-                } catch {
-                    continue
-                }
-            }
-            
-            onFilesDrop(urls)
-        }
-        
-        return true
-    }
 }
 
 // MARK: - File Only Drop Delegate
@@ -305,33 +261,38 @@ struct FileOnlyDropDelegate: DropDelegate {
         info.hasItemsConforming(to: [.fileURL])
     }
 
-    func dropEntered(info: DropInfo) {}
-    func dropExited(info: DropInfo) {}
-
     func performDrop(info: DropInfo) -> Bool {
-        let providers = info.itemProviders(for: [.fileURL])
-        guard !providers.isEmpty else { return false }
+        performDrop(providers: info.itemProviders(for: [.fileURL]))
+    }
 
+    func performDrop(providers: [NSItemProvider]) -> Bool {
+        let files = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
+        guard !files.isEmpty else { return false }
         Task { @MainActor in
-            var urls: [URL] = []
-            for provider in providers {
-                guard provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) else { continue }
-                do {
-                    let item = try await provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier)
-                    switch item {
-                    case let url as URL: urls.append(url)
-                    case let data as Data:
-                        if let s = String(data: data, encoding: .utf8) {
-                            urls.append(URL(string: s) ?? URL(fileURLWithPath: s))
-                        }
-                    case let s as String: urls.append(URL(string: s) ?? URL(fileURLWithPath: s))
-                    default: break
-                    }
-                } catch { continue }
-            }
-            onFilesDrop(urls)
+            let urls = await Self.fileURLs(from: files)
+            if !urls.isEmpty { onFilesDrop(urls) }
         }
         return true
+    }
+
+    static func fileURLs(from providers: [NSItemProvider]) async -> [URL] {
+        var urls: [URL] = []
+        for provider in providers {
+            guard let item = try? await provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier) else { continue }
+            let url: URL?
+            switch item {
+            case let value as URL: url = value
+            case let data as Data: url = String(data: data, encoding: .utf8).flatMap(fileURL)
+            case let text as String: url = fileURL(text)
+            default: continue
+            }
+            if let url, url.isFileURL { urls.append(url) }
+        }
+        return urls
+    }
+
+    private static func fileURL(_ text: String) -> URL? {
+        text.hasPrefix("/") ? URL(filePath: text) : URL(string: text)
     }
 }
 

@@ -172,39 +172,19 @@ struct DataServiceTests {
     
     // MARK: - Track 操作测试
     
-    @Test("插入和查询 Track")
-    func testInsertAndFindTrack() throws {
-        // Arrange
+    @Test("写入上下文按 URL 和 UUID 找到同一条已保存曲目")
+    func trackLookupInWriter() throws {
         let dataService = try createTestDataService()
-        let track = SDTrack.makeSample(
-            title: "Test Track",
-            urlString: "file:///music/test.flac"
-        )
-        
-        // Act
+        let track = SDTrack.makeSample(title: "Test Track", urlString: "file:///music/test.flac")
         dataService.insert(track)
         try dataService.save()
-        
-        // Assert
-        let found = dataService.findTrack(byURL: "file:///music/test.flac")
-        #expect(found != nil)
-        #expect(found?.title == "Test Track")
-    }
-    
-    @Test("通过 UUID 查找 Track")
-    func testFindTrackByStableId() throws {
-        // Arrange
-        let dataService = try createTestDataService()
-        let track = SDTrack.makeSample()
-        dataService.insert(track)
-        try dataService.save()
-        
-        // Act
-        let found = dataService.findTrack(byStableId: track.stableId)
-        
-        // Assert
-        #expect(found != nil)
-        #expect(found?.stableId == track.stableId)
+
+        let writer = dataService.makeLibraryWriter()
+        let byURL = try writer.findTracks(byURLs: [track.urlString])
+        let found = try #require(try writer.trackForUpdate(id: track.stableId))
+        #expect(found === byURL[track.urlString])
+        #expect(found.title == "Test Track")
+        #expect(try writer.trackForUpdate(id: UUID()) == nil)
     }
     
     @Test("查询播放列表轨道")
@@ -232,9 +212,7 @@ struct DataServiceTests {
         let playlistTracks = try dataService.fetchPlaylistTracks()
         
         // Assert
-        #expect(playlistTracks.count == 2)
-        #expect(playlistTracks[0].title == "Track 1")
-        #expect(playlistTracks[1].title == "Track 2")
+        #expect(playlistTracks.map(\.title) == ["Track 1", "Track 2"])
     }
     
     @Test("重新读取超过两万首的播放列表，末首和总数与存储一致")
@@ -255,47 +233,9 @@ struct DataServiceTests {
         #expect(tracks.last?.playlistOrder == count - 1)
     }
 
-    @Test("统计播放列表歌曲数量")
-    func testPlaylistTrackCount() throws {
-        // Arrange
-        let dataService = try createTestDataService()
-        
-        for i in 0..<5 {
-            let track = SDTrack.makeSample(urlString: "file:///\(i).mp3")
-            track.isInPlaylist = i < 3
-            dataService.insert(track)
-        }
-        try dataService.save()
-        
-        // Act
-        let count = try dataService.playlistTrackCount()
-        
-        // Assert
-        #expect(count == 3)
-    }
-    
     // MARK: - Album 操作测试
-    
-    @Test("插入和查询 Album")
-    func testInsertAndFindAlbum() throws {
-        // Arrange
-        let dataService = try createTestDataService()
-        let album = SDAlbum.makeSample(
-            name: "Test Album",
-            folderURLString: "file:///music/album"
-        )
-        
-        // Act
-        dataService.insert(album)
-        try dataService.save()
-        
-        // Assert
-        let found = dataService.findAlbum(byFolderURL: "file:///music/album")
-        #expect(found != nil)
-        #expect(found?.name == "Test Album")
-    }
-    
-    @Test("查询所有专辑")
+
+    @Test("按展示顺序读取专辑并保留目录")
     func testFetchAlbums() throws {
         // Arrange
         let dataService = try createTestDataService()
@@ -308,33 +248,12 @@ struct DataServiceTests {
         try dataService.save()
         
         // Act
-        let albums = try dataService.fetchAlbums()
+        let reader = DataService(context: ModelContext(dataService.modelContainer))
+        let albums = try reader.fetchAlbums()
         
         // Assert
-        #expect(albums.count == 2)
-        // 验证按 displayOrder 排序
-        #expect(albums[0].name == "Album B")
-        #expect(albums[1].name == "Album A")
-    }
-    
-    @Test("统计专辑数量")
-    func testAlbumCount() throws {
-        // Arrange
-        let dataService = try createTestDataService()
-        
-        for i in 0..<3 {
-            dataService.insert(SDAlbum.makeSample(
-                name: "Album \(i)",
-                folderURLString: "file:///test/album\(i)"
-            ))
-        }
-        try dataService.save()
-        
-        // Act
-        let count = try dataService.albumCount()
-        
-        // Assert
-        #expect(count == 3)
+        #expect(albums.map(\.name) == ["Album B", "Album A"])
+        #expect(albums.first?.folderURLString == "file:///test/album2")
     }
 
     @Test("V1 升级到 V2 后保留媒体库数据")

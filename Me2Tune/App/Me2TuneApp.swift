@@ -59,7 +59,7 @@ struct Me2TuneApp: App {
         let coordinator = PlaybackCoordinator(collectionManager: manager, libraryStore: libraryStore,
                                               statisticsManager: statisticsManager, artworkProvider: artworkProvider)
         tagMetadataSynchronizer = TagMetadataSynchronizer(store: libraryStore, collectionManager: manager,
-                                                          playback: coordinator, artworkProvider: artworkProvider)
+                                                          playback: coordinator, artworkProvider: artworkProvider, lyricsCache: .shared)
         let viewModel = PlayerViewModel(coordinator: coordinator)
         _playerViewModel = State(wrappedValue: viewModel)
 
@@ -111,7 +111,8 @@ struct Me2TuneApp: App {
                     return try await dataService.fetchLibraryOverview(using: loaded)
                 },
                 statisticsManager: statisticsManager
-            ))
+            ), restartApp: { appDelegate.requestRestart() },
+               resetDatabase: { appDelegate.requestRestart(reset: dataService) })
         }
     }
 

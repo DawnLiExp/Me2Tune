@@ -6,6 +6,7 @@ struct TagMetadataSynchronizer {
     let collectionManager: CollectionManager
     let playback: PlaybackCoordinator
     let artworkProvider: any PlaybackArtworkProviding
+    let lyricsCache: LyricsCacheService
 
     func synchronize(id: UUID, snapshot: LibraryTrackMetadata) async throws {
         let playlist = playback.playlistManager
@@ -15,7 +16,7 @@ struct TagMetadataSynchronizer {
         for url in Set([snapshot.url, previous?.url].compactMap { $0 }) {
             await FileMetadataReader.shared.invalidate(url: url)
             await artworkProvider.invalidate(url: url)
-            await LyricsCacheService.shared.invalidate(url: url)
+            await lyricsCache.invalidate(url: url)
         }
 
         guard let track = try store.updateTrackMetadata(id: id, metadata: snapshot, previous: previous) else { return }
