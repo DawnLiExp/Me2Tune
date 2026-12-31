@@ -37,6 +37,7 @@ final class AudioPlayerCore: NSObject {
     private(set) var currentTime: TimeInterval = 0
     private(set) var duration: TimeInterval = 0
     private(set) var currentTrack: AudioTrack?
+    private let loader: AudioDecoderLoader
     private var decoderQueue = PlaybackDecoderQueue()
     private let events = AudioPlayerEvents()
     private var eventTask: Task<Void, Never>?
@@ -65,7 +66,8 @@ final class AudioPlayerCore: NSObject {
     private var volumeTask: Task<Void, Never>?
     var outputVolume: Float? { player?.volume }
     
-    override init() {
+    init(loader: AudioDecoderLoader = AudioDecoderLoader()) {
+        self.loader = loader
         super.init()
         let stream = events.stream
         eventTask = Task { @MainActor [weak self] in
@@ -98,7 +100,8 @@ final class AudioPlayerCore: NSObject {
         duration = track.duration
 
         do {
-            try enqueueCurrentDecoder(for: track, startingAt: time, player: player)
+            guard let decoder = try await readDecoder(for: track) else { return false }
+            try enqueueCurrentDecoder(decoder, for: track, startingAt: time, player: player)
             delegate?.playerCoreDidUpdatePlaybackState(false)
             delegate?.playerCoreDidUpdateTime(currentTime: currentTime, duration: duration)
             logger.logPerformance("Track load", duration: CFAbsoluteTimeGetCurrent() - loadStartedAt)
@@ -111,8 +114,21 @@ final class AudioPlayerCore: NSObject {
         }
     }
 
-    private func enqueueCurrentDecoder(for track: AudioTrack, startingAt time: TimeInterval, player: AudioPlayer) throws {
-        let decoder = try Self.makeDecoder(for: track)
+    private func readDecoder(for track: AudioTrack) async throws -> AudioDecoder? {
+        let generation = decoderQueue.generation
+        do {
+            let decoder = try await loader.decoder(for: track)
+            guard generation == decoderQueue.generation, !Task.isCancelled else { return nil }
+            return decoder
+        } catch {
+            // A late failure must not stop a newer track or mark a canceled preload as failed.
+            guard generation == decoderQueue.generation, !Task.isCancelled else { return nil }
+            throw error
+        }
+    }
+
+    private func enqueueCurrentDecoder(_ decoder: AudioDecoder, for track: AudioTrack,
+                                       startingAt time: TimeInterval, player: AudioPlayer) throws {
         if time > 0 {
             // Seek before enqueueing: a paused engine may not yet expose a current decoder.
             if !decoder.isOpen { try decoder.open() }
@@ -130,13 +146,14 @@ final class AudioPlayerCore: NSObject {
 
     var queuedTrackID: UUID? { decoderQueue.queuedTrack?.id }
 
-    func enqueueTrack(_ track: AudioTrack) -> AudioEnqueueResult {
+    func enqueueTrack(_ track: AudioTrack) async -> AudioEnqueueResult {
         guard let player else { return .failed }
         logger.info("Enqueuing: \(track.title)")
         // Exactly one future playback instance is owned by this core.
         if let queued = decoderQueue.queuedTrack { return .occupied(queued.id) }
         do {
-            let decoder = try Self.makeDecoder(for: track)
+            guard let decoder = try await readDecoder(for: track) else { return .failed }
+            if let queued = decoderQueue.queuedTrack { return .occupied(queued.id) }
             let reference = DecoderReference(decoder)
             decoderQueue.register(reference, track: track, current: false)
             do {
@@ -150,30 +167,6 @@ final class AudioPlayerCore: NSObject {
             delegate?.playerCoreDidEncounterError(AppError.audioLoadFailed(track.url))
             return .failed
         }
-    }
-
-    static func makeDecoder(for track: AudioTrack,
-                            bufferingEnabled: Bool = UserDefaults.standard.bool(forKey: "audioBufferingEnabled")) throws -> AudioDecoder {
-        func decoder(from source: InputSource) throws -> AudioDecoder {
-            // MPEG probing can match bytes inside Opus packets when the extension is .ogg or .oga.
-            if track.format.codec == "Ogg Opus" {
-                return try AudioDecoder(inputSource: source, decoderName: .oggOpus)
-            }
-            return try AudioDecoder(inputSource: source)
-        }
-        let url = track.resolveURL()
-        if bufferingEnabled {
-            let isNetwork = AudioBufferDetector.isNetworkStorage(url: url)
-            if AudioBufferDetector.calculateBufferSize(for: url, bitrate: track.format.bitrate, isNetworkStorage: isNetwork) != nil {
-                do {
-                    let source = try InputSource(for: url, flags: .loadFilesInMemory)
-                    return try decoder(from: source)
-                } catch {
-                    logger.warning("Buffering failed, using direct playback: \(error)")
-                }
-            }
-        }
-        return try decoder(from: InputSource(for: url, flags: []))
     }
 
     func play() {

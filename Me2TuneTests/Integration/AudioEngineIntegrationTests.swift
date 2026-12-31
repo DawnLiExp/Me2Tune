@@ -26,7 +26,7 @@ struct AudioEngineIntegrationTests {
         let tags = try await service.read(url: track.resolveURL())
         #expect(tags.url == moved.resolvingSymlinksInPath())
         for buffered in [false, true] {
-            let decoder = try AudioPlayerCore.makeDecoder(for: track, bufferingEnabled: buffered)
+            let decoder = try await AudioDecoderLoader().decoder(for: track, bufferingEnabled: buffered)
             try decoder.open()
             defer { try? decoder.close() }
             #expect(decoder.length > 0)
@@ -45,21 +45,105 @@ struct AudioEngineIntegrationTests {
         for size in [limit, limit + 1] {
             try file.truncate(atOffset: size)
             for path in [url, link] {
-                let bytes = AudioBufferDetector.calculateBufferSize(for: path, bitrate: nil, isNetworkStorage: false)
-                #expect((bytes != nil) == (size <= limit))
+                #expect(AudioDecoderLoader.canBuffer(path) == (size <= limit))
             }
         }
     }
 
+    @Test("整文件缓冲失败时沿用直读，两个文件入口均在后台")
+    func bufferingFallback() async throws {
+        let track = try makeSilentTrack(seconds: 1)
+        defer { try? FileManager.default.removeItem(at: track.url) }
+        let buffered = DispatchSemaphore(value: 0)
+        let loader = AudioDecoderLoader { url, flags in
+            #expect(!Thread.isMainThread)
+            if flags.contains(.loadFilesInMemory) {
+                buffered.signal()
+                throw CocoaError(.fileReadUnknown)
+            }
+            #expect(buffered.wait(timeout: .now()) == .success)
+            return try InputSource(for: url, flags: flags)
+        }
+        let decoder = try await loader.decoder(for: track, bufferingEnabled: true)
+        try decoder.open()
+        defer { try? decoder.close() }
+        #expect(decoder.length > 0)
+    }
+
+    @Test("慢读时可立即切歌，迟到的成功或失败均不影响新曲", arguments: [false, true])
+    func delayedReadAfterSwitch(fails: Bool) async throws {
+        let slow = try makeSilentTrack(seconds: 2)
+        let next = try makeSilentTrack(seconds: 2)
+        defer { for track in [slow, next] { try? FileManager.default.removeItem(at: track.url) } }
+        let read = HeldAudioRead(url: slow.url)
+        let core = AudioPlayerCore(loader: read.loader(fails: fails))
+        let spy = AudioCoreSpy()
+        core.delegate = spy
+        defer { read.release.signal(); core.prepareForTrackSwitch() }
+        let reading = Task { await core.loadTrack(slow) }
+        try #require(await waitUntil { read.hasStarted })
+        core.prepareForTrackSwitch()
+        core.setVolume(0, immediately: true)
+        try #require(await core.loadTrack(next))
+        read.release.signal()
+        #expect(await reading.value == false)
+        core.play()
+        #expect(await waitUntil { spy.nowPlayingIDs == [next.id] })
+        #expect(core.currentTrack?.id == next.id)
+        #expect(spy.errors.isEmpty && spy.failures.isEmpty)
+    }
+
+    @Test("预载等待文件期间取消，不占用下一首位置")
+    func cancelSlowEnqueue() async throws {
+        let current = try makeSilentTrack(seconds: 4)
+        let slow = try makeSilentTrack(seconds: 2)
+        defer { for track in [current, slow] { try? FileManager.default.removeItem(at: track.url) } }
+        let read = HeldAudioRead(url: slow.url)
+        let core = AudioPlayerCore(loader: read.loader())
+        defer { read.release.signal(); core.prepareForTrackSwitch() }
+        try #require(await core.loadTrack(current))
+        let enqueuing = Task { await core.enqueueTrack(slow) }
+        try #require(await waitUntil { read.hasStarted })
+        enqueuing.cancel()
+        read.release.signal()
+        #expect(await !enqueuing.value.enqueued)
+        #expect(core.queuedTrackID == nil)
+        #expect(await core.enqueueTrack(current).enqueued)
+        #expect(core.queuedTrackID == current.id)
+    }
+
+    @Test("慢预载晚于曲终时继续播放，遇损坏曲跳到下一首", arguments: [false, true])
+    func delayedSuccessorAfterEnd(corrupt: Bool) async throws {
+        let tracks = try (0..<3).map { _ in try makeSilentTrack(seconds: 0.4) }
+        defer { for track in tracks { try? FileManager.default.removeItem(at: track.url) } }
+        if corrupt {
+            try Data([82, 73, 70, 70, 4, 0, 0, 0, 87, 65, 86, 69]).write(to: tracks[1].url)
+        }
+        let read = HeldAudioRead(url: tracks[1].url)
+        let core = AudioPlayerCore(loader: read.loader())
+        let data = try createTestDataService()
+        let coordinator = await makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
+            dataService: data, statisticsManager: EngineTestStatistics(), playerCore: core)
+        defer { read.release.signal(); core.prepareForTrackSwitch() }
+        coordinator.setVolume(0, immediately: true)
+        coordinator.playAlbum(Album(id: UUID(), name: "Slow", folderURL: nil, tracks: tracks))
+        try #require(await waitUntil { read.hasStarted })
+        try #require(await waitUntil { !coordinator.isPlaying && coordinator.playbackOrder.history == [tracks[0].id] })
+        read.release.signal()
+        let expected = corrupt ? [tracks[0].id, tracks[2].id] : tracks.map(\.id)
+        #expect(await waitUntil { coordinator.playbackOrder.history == expected && !coordinator.isPlaying })
+        #expect(coordinator.isTrackFailed(tracks[1].id) == corrupt)
+    }
+
     @Test("Opus in Ogg decodes with direct and buffered input", arguments: ["opus", "ogg", "oga"])
-    func opusPlayback(_ ext: String) throws {
+    func opusPlayback(_ ext: String) async throws {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
         try FileManager.default.copyItem(at: TrackTagServiceTests.fixtures.appendingPathComponent("opus.opus"), to: url)
         defer { try? FileManager.default.removeItem(at: url) }
         let track = TrackImportReader.read(url)
         for buffered in [false, true] {
-            let decoder = try AudioPlayerCore.makeDecoder(for: track, bufferingEnabled: buffered)
+            let decoder = try await AudioDecoderLoader().decoder(for: track, bufferingEnabled: buffered)
             try decoder.open()
             defer { try? decoder.close() }
             let buffer = try #require(AVAudioPCMBuffer(pcmFormat: decoder.processingFormat, frameCapacity: 1024))
@@ -239,7 +323,7 @@ struct AudioEngineIntegrationTests {
         }
         let core = AudioPlayerCore()
         #expect(await core.loadTrack(first))
-        #expect(core.enqueueTrack(next).enqueued)
+        #expect(await core.enqueueTrack(next).enqueued)
         core.setVolume(0)
         if playing {
             core.play()
@@ -380,7 +464,7 @@ struct AudioEngineIntegrationTests {
         let core = AudioPlayerCore()
         core.delegate = spy
         #expect(await core.loadTrack(first))
-        #expect(core.enqueueTrack(next).enqueued)
+        #expect(await core.enqueueTrack(next).enqueued)
         core.setVolume(0)
         core.play()
         defer { core.pause() }
@@ -425,7 +509,7 @@ struct AudioEngineIntegrationTests {
         core.delegate = spy
         spy.onDecoded = { [weak core] track in
             guard let index = tracks.firstIndex(where: { $0.id == track.id }), index + 1 < tracks.count else { return }
-            Task { @MainActor in _ = core?.enqueueTrack(tracks[index + 1]) }
+            Task { @MainActor in _ = await core?.enqueueTrack(tracks[index + 1]) }
         }
         #expect(await core.loadTrack(tracks[0]))
         core.setVolume(0)
@@ -446,7 +530,7 @@ struct AudioEngineIntegrationTests {
         var completed = 0
         spy.onDecoded = { [weak core] item in
             completed += 1
-            if completed < 3 { Task { @MainActor in _ = core?.enqueueTrack(item) } }
+            if completed < 3 { Task { @MainActor in _ = await core?.enqueueTrack(item) } }
         }
         #expect(await core.loadTrack(track))
         core.setVolume(0)
@@ -470,7 +554,7 @@ struct AudioEngineIntegrationTests {
         let core = AudioPlayerCore()
         core.delegate = spy
         #expect(await core.loadTrack(first))
-        #expect(core.enqueueTrack(bad).enqueued)
+        #expect(await core.enqueueTrack(bad).enqueued)
         core.setVolume(0)
         core.play()
         defer { core.pause() }
@@ -479,7 +563,7 @@ struct AudioEngineIntegrationTests {
         #expect(spy.failures.first?.1 == false)
         #expect(core.isPlaying)
         #expect(core.currentTrack?.id == first.id)
-        #expect(core.enqueueTrack(next).enqueued)
+        #expect(await core.enqueueTrack(next).enqueued)
         #expect(await waitUntil { spy.endCount == 1 })
         #expect(spy.nowPlayingIDs == [first.id, next.id])
     }
@@ -672,6 +756,27 @@ struct AudioEngineIntegrationTests {
             try? await Task.sleep(for: .milliseconds(10))
         }
         return condition()
+    }
+}
+
+/// Hold only the synchronous SFB input call, leaving the player free to handle commands.
+private struct HeldAudioRead: Sendable {
+    let url: URL
+    let started = DispatchSemaphore(value: 0)
+    let release = DispatchSemaphore(value: 0)
+    var hasStarted: Bool { started.wait(timeout: .now()) == .success }
+
+    func loader(fails: Bool = false) -> AudioDecoderLoader {
+        AudioDecoderLoader { sourceURL, flags in
+            #expect(!Thread.isMainThread)
+            if sourceURL == url {
+                if fails && flags.contains(.loadFilesInMemory) { throw CocoaError(.fileReadUnknown) }
+                started.signal()
+                #expect(release.wait(timeout: .now() + 5) == .success)
+                if fails { throw CocoaError(.fileReadUnknown) }
+            }
+            return try InputSource(for: sourceURL, flags: flags)
+        }
     }
 }
 

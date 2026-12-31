@@ -1,12 +1,13 @@
 name: Build
 on:
-  workflow_dispatch: 
+  workflow_dispatch:
 
 permissions:
   contents: read
+
 jobs:
   build:
-    name: Build and analyze using xcodebuild for macOS
+    name: Build, analyze and test for macOS
     runs-on: macos-latest
     steps:
       - name: Set Xcode version
@@ -15,11 +16,15 @@ jobs:
           xcode-version: latest-stable
       - name: Checkout
         uses: actions/checkout@v6
-      - name: Install xcpretty
+      - name: Build and analyze
         run: |
-          gem install xcpretty
-      - name: Build for macOS
+          xcodebuild clean build analyze -project Me2Tune.xcodeproj -scheme Me2Tune \
+            -destination 'generic/platform=macOS' -disableAutomaticPackageResolution -quiet
+      - name: Run core unit tests
         run: |
-          scheme="Me2Tune"
-          destination="generic/platform=macOS"
-          xcodebuild clean build analyze -scheme "$scheme" -destination "$destination" | xcpretty && exit ${PIPESTATUS[0]}
+          xcodebuild test -project Me2Tune.xcodeproj -scheme Me2Tune \
+            -destination "platform=macOS,arch=$(uname -m)" \
+            -disableAutomaticPackageResolution -parallel-testing-enabled NO \
+            -skip-testing:Me2TuneTests/AudioEngineIntegrationTests \
+            -skip-testing:Me2TuneTests/LyricsInteractionTests \
+            -skip-testing:Me2TuneTests/WindowDockingCoordinatorTests

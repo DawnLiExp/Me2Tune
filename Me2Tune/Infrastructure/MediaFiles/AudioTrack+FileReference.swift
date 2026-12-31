@@ -1,7 +1,7 @@
 import Foundation
 
 extension AudioTrack {
-    func resolveURL() -> URL {
+    nonisolated func resolveURL() -> URL {
         guard let bookmark else { return url }
 
         var isStale = false

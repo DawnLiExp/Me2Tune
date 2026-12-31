@@ -477,6 +477,30 @@ struct PlaybackCoordinatorTests {
         #expect(coordinator.playbackOrder.ids.isEmpty)
     }
 
+    @Test("等待预载期间更改播放顺序，只提交新的后继", arguments: ["remove", "move", "repeat"])
+    func revisePendingEnqueue(_ action: String) async throws {
+        let (coordinator, core, _) = try await playlistCoordinator(count: 3)
+        let tracks = coordinator.playlistManager.tracks
+        coordinator.playPlaylistTrack(at: 0)
+        try #require(await waitUntil { core.playCallCount == 1 })
+        let gate = SuspensionGate()
+        core.enqueueGate = gate
+        coordinator.playerCoreDecodingComplete(for: tracks[0])
+        await gate.waitUntilStarted()
+        defer { gate.finish() }
+        switch action {
+        case "remove": try coordinator.removeTrackFromPlaylist(at: 1)
+        case "move": try coordinator.moveTrackInPlaylist(from: 1, to: 2)
+        default: coordinator.repeatMode = .one
+        }
+        gate.finish()
+        try #require(await waitUntil { core.enqueueTrackCallIDs.count == 2 && core.cancelledEnqueues.count == 1 })
+        #expect(core.cancelledEnqueues == [tracks[1].id])
+        #expect(core.enqueueTrackCallIDs.last == tracks[action == "repeat" ? 0 : 2].id)
+        #expect(!coordinator.isTrackFailed(tracks[1].id))
+        #expect(core.loadTrackCallIDs == [tracks[0].id])
+    }
+
     @Test("移除预载后继不重复计数，手动重播同曲仍可计数")
     func removingPreloadPreservesPlayCount() async throws {
         let data = try createTestDataService()
@@ -719,6 +743,9 @@ struct PlaybackCoordinatorTests {
         coordinator.playerCoreDecodingComplete(for: tracks[2])
         coordinator.playerCoreDidReachEnd()
         try #require(await waitUntil { core.pauseCallCount == 1 })
+        try coordinator.moveTrackInPlaylist(from: 2, to: 1)
+        await Task.yield()
+        #expect(core.enqueueTrackCallIDs.isEmpty)
         coordinator.play()
         try #require(await waitUntil { core.playCallCount == 2 })
         #expect(core.loadTrackCallIDs == [tracks[2].id, tracks[0].id])
@@ -1353,8 +1380,19 @@ private final class MockAudioPlayerCore: AudioPlayerCoreProtocol {
         return loadResults[track.id] ?? true
     }
 
-    func enqueueTrack(_ track: AudioTrack) -> AudioEnqueueResult {
+    var enqueueGate: SuspensionGate?
+    private(set) var cancelledEnqueues: [UUID] = []
+
+    func enqueueTrack(_ track: AudioTrack) async -> AudioEnqueueResult {
         enqueueTrackCallIDs.append(track.id)
+        if let gate = enqueueGate {
+            enqueueGate = nil
+            await gate.suspend()
+            if Task.isCancelled {
+                cancelledEnqueues.append(track.id)
+                return .failed
+            }
+        }
         return .enqueued(track.id)
     }
 

@@ -76,7 +76,7 @@ final class PlaybackCoordinator {
     var repeatMode: RepeatMode = .off {
         didSet {
             playerCore.repeatMode = repeatMode
-            if !isPlaybackBlockedForTagSave { loadController.modesChanged() }
+            if !isPlaybackBlockedForTagSave { loadController.refreshPreload() }
         }
     }
 
@@ -89,7 +89,7 @@ final class PlaybackCoordinator {
         loadController.synchronizeOrder()
         playbackOrder.setShuffling(!isShuffling)
         defaults.set(isShuffling, forKey: "shuffleEnabled")
-        loadController.modesChanged()
+        loadController.refreshPreload()
     }
 
     private(set) var volume = 0.7
@@ -347,7 +347,7 @@ final class PlaybackCoordinator {
             playbackStateManager.handlePlaylistTracksAdded()
             if playbackStateManager.playingSource == .playlist {
                 loadController.synchronizeOrder()
-                if !isPlaybackBlockedForTagSave { loadController.modesChanged() }
+                if !isPlaybackBlockedForTagSave { loadController.refreshPreload() }
             }
         }
         return result
@@ -376,6 +376,8 @@ final class PlaybackCoordinator {
             } else {
                 stopLoading()
             }
+        } else {
+            loadController.refreshPreload()
         }
         persistenceController.scheduleSave()
     }
@@ -416,7 +418,10 @@ final class PlaybackCoordinator {
     func moveTrackInPlaylist(from source: Int, to destination: Int) throws(AppError) {
         guard !isPlaybackBlockedForTagSave else { return }
         try playlistManager.moveTrack(from: source, to: destination)
-        if playbackStateManager.playingSource == .playlist { loadController.synchronizeOrder() }
+        if playbackStateManager.playingSource == .playlist {
+            loadController.synchronizeOrder()
+            loadController.refreshPreload()
+        }
     }
 
     func injectWindowStateMonitor(_ monitor: WindowStateMonitor) {

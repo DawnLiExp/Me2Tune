@@ -27,7 +27,7 @@ protocol AudioPlayerCoreProtocol: AnyObject {
     var repeatMode: RepeatMode { get set }
 
     func loadTrack(_ track: AudioTrack, startingAt time: TimeInterval) async -> Bool
-    func enqueueTrack(_ track: AudioTrack) -> AudioEnqueueResult
+    func enqueueTrack(_ track: AudioTrack) async -> AudioEnqueueResult
     func play()
     func pause()
     func seek(to time: TimeInterval)
