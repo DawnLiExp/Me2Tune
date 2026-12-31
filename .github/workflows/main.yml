@@ -21,9 +21,10 @@ jobs:
           xcodebuild clean build analyze -project Me2Tune.xcodeproj -scheme Me2Tune \
             -destination 'generic/platform=macOS' -disableAutomaticPackageResolution -quiet
       - name: Run core unit tests
+        # The app target defaults to x86_64. Use the runner architecture for hosted tests.
         run: |
           xcodebuild test -project Me2Tune.xcodeproj -scheme Me2Tune \
-            -destination "platform=macOS,arch=$(uname -m)" \
+            -destination 'platform=macOS' ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES \
             -disableAutomaticPackageResolution -parallel-testing-enabled NO \
             -skip-testing:Me2TuneTests/AudioEngineIntegrationTests \
             -skip-testing:Me2TuneTests/LyricsInteractionTests \
