@@ -240,7 +240,7 @@ final class PlaybackLoadController {
             order.request(order.select(track.id))
             guard let next = order.next(repeatMode: repeatModeProvider(), automatic: false,
                                         failed: registry.snapshot()) else { onPause(); return }
-            start(next, automatic: automatic)
+            start(next, automatic: automatic, autoplay: wantsPlayback)
         } else {
             submitted = nil
             enqueueRequest = nil
@@ -255,7 +255,7 @@ final class PlaybackLoadController {
         guard submitted == nil else { return }
         synchronizeOrder()
         if let next = order.next(repeatMode: repeatModeProvider(), automatic: true, failed: registry.snapshot()) {
-            start(next, automatic: true)
+            start(next, automatic: true, autoplay: wantsPlayback)
         } else {
             hasEnded = true
             hasLoadedTrack = false

@@ -15,7 +15,7 @@ private let logger = Logger.persistence
 final class DataService: DataServiceProtocol {
     // MARK: - Singleton
 
-    static let shared = DataService()
+    static let shared = DataService(storeURL: URL.applicationSupportDirectory.appending(path: "Me2Tune/Me2Tune.store"))
 
     // MARK: - Migration Telemetry
 
@@ -26,39 +26,31 @@ final class DataService: DataServiceProtocol {
     // MARK: - Properties
 
     let modelContainer: ModelContainer
-    let isMigrationFailed: Bool
+    private let failedStoreURL: URL?
+    var isMigrationFailed: Bool { failedStoreURL != nil }
 
     let modelContext: ModelContext
 
     // MARK: - Initialization
 
     /// 公开初始化器 - 用于测试时注入自定义 ModelContainer
-    convenience init(modelContainer: ModelContainer, isMigrationFailed: Bool = false) {
-        self.init(context: modelContainer.mainContext, isMigrationFailed: isMigrationFailed)
+    convenience init(modelContainer: ModelContainer) {
+        self.init(context: modelContainer.mainContext)
     }
 
-    init(context: ModelContext, isMigrationFailed: Bool = false) {
+    init(context: ModelContext, failedStoreURL: URL? = nil) {
         self.modelContext = context
         self.modelContainer = context.container
-        self.isMigrationFailed = isMigrationFailed
+        self.failedStoreURL = failedStoreURL
     }
 
     /// 便利初始化器 - 用于生产环境
-    private convenience init() {
-        let appSupportURL = FileManager.default
-            .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let storeDirectory = appSupportURL.appendingPathComponent("Me2Tune", isDirectory: true)
-        let storeURL = storeDirectory.appendingPathComponent("Me2Tune.store")
-
-        try? FileManager.default.createDirectory(
-            at: storeDirectory,
-            withIntermediateDirectories: true
-        )
-
+    convenience init(storeURL: URL) {
         let schema = Schema(Me2TuneSchemaV2.models)
         let config = ModelConfiguration(schema: schema, url: storeURL)
 
         do {
+            try FileManager.default.createDirectory(at: storeURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             // 优先按当前 Schema 直接打开，避免每次启动都触发迁移校验路径。
             // 仅在旧库无法直接打开时，回退到带 migration plan 的升级流程。
             let container: ModelContainer
@@ -82,14 +74,37 @@ final class DataService: DataServiceProtocol {
             }
             container.mainContext.autosaveEnabled = true
             logger.info("✅ DataService initialized - store: \(storeURL.path)")
-            self.init(modelContainer: container, isMigrationFailed: false)
+            self.init(modelContainer: container)
         } catch {
             logger.critical("❌ Migration failed, falling back to in-memory store: \(error)")
             let memConfig = ModelConfiguration(isStoredInMemoryOnly: true)
             // 内存容器初始化不应失败，force-try 可接受
             let fallback = try! ModelContainer(for: schema, configurations: [memConfig])
-            self.init(modelContainer: fallback, isMigrationFailed: true)
+            self.init(context: fallback.mainContext, failedStoreURL: storeURL)
         }
+    }
+
+    func resetDatabase() throws {
+        guard let store = failedStoreURL else {
+            try modelContainer.erase()
+            return
+        }
+
+        // The fallback container is in memory. Preserve the unopened SQLite files together.
+        let manager = FileManager.default
+        let directory = store.deletingLastPathComponent()
+        let name = store.lastPathComponent
+        let names = [name, name + "-wal", name + "-shm"]
+        let backup = directory.appending(path: "Recovery-\(UUID())", directoryHint: .isDirectory)
+        let files = try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            .filter { names.contains($0.lastPathComponent) }
+        guard !files.isEmpty else { throw CocoaError(.fileNoSuchFile) }
+        try manager.createDirectory(at: backup, withIntermediateDirectories: false)
+        for file in files {
+            try manager.copyItem(at: file, to: backup.appending(path: file.lastPathComponent))
+        }
+        for file in files { try manager.removeItem(at: file) }
+        logger.notice("Archived unreadable database at \(backup.path)")
     }
 
     // MARK: - Generic CRUD

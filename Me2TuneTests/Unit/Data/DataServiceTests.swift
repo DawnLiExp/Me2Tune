@@ -13,6 +13,69 @@ import Testing
 @MainActor
 @Suite("DataService 单元测试")
 struct DataServiceTests {
+    @Test("重置正常曲库后重新打开，歌曲、专辑和统计均已清空")
+    func resetPersistentStore() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appending(path: "Me2Tune.store")
+        do {
+            let service = DataService(storeURL: url)
+            try #require(!service.isMigrationFailed)
+            service.insert(SDTrack.makeSample())
+            service.insert(SDAlbum.makeSample())
+            service.insert(SDStatistics.makeSample(dateString: "2026-01-01"))
+            try service.save()
+            try service.resetDatabase()
+        }
+        let reopened = DataService(storeURL: url)
+        try #require(!reopened.isMigrationFailed)
+        #expect(try reopened.fetchCount(FetchDescriptor<SDTrack>()) == 0)
+        #expect(try reopened.fetchCount(FetchDescriptor<SDAlbum>()) == 0)
+        #expect(try reopened.fetchCount(FetchDescriptor<SDStatistics>()) == 0)
+    }
+
+    @Test("重置打不开的磁盘库时保留原件和附属文件，不移动标签回执")
+    func resetFailedStore() throws {
+        let manager = FileManager.default
+        let directory = manager.temporaryDirectory.appending(path: UUID().uuidString)
+        try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: directory) }
+        let url = directory.appending(path: "Me2Tune.store")
+        let original = Data("Unreadable SQLite store".utf8)
+        try original.write(to: url)
+        let service = DataService(storeURL: url)
+        try #require(service.isMigrationFailed)
+        #expect(try Data(contentsOf: url) == original)
+        let receipt = directory.appending(path: "TagEditing/pending.json")
+        try manager.createDirectory(at: receipt.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try original.write(to: receipt)
+        for suffix in ["-wal", "-shm"] {
+            try Data(suffix.utf8).write(to: directory.appending(path: "Me2Tune.store" + suffix))
+        }
+
+        try service.resetDatabase()
+
+        let files = try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        let backup = try #require(files.first { $0.lastPathComponent.hasPrefix("Recovery-") })
+        for suffix in ["", "-wal", "-shm"] {
+            let name = "Me2Tune.store" + suffix
+            #expect(!manager.fileExists(atPath: directory.appending(path: name).path))
+            #expect(try Data(contentsOf: backup.appending(path: name)) == (suffix.isEmpty ? original : Data(suffix.utf8)))
+        }
+        #expect(try Data(contentsOf: receipt) == original)
+        #expect(!DataService(storeURL: url).isMigrationFailed)
+    }
+
+    @Test("无法访问曲库目录时，重置必须向调用方报告失败")
+    func resetFailure() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try Data().write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let service = DataService(storeURL: file.appending(path: "Me2Tune.store"))
+        try #require(service.isMigrationFailed)
+        #expect(throws: CocoaError.self) { try service.resetDatabase() }
+    }
+
     @Test("概览合并专辑和播放列表，去重共享歌曲并保留无艺术家的曲目")
     func overviewUsesLoadedLibrary() async throws {
         let data = try createTestDataService()

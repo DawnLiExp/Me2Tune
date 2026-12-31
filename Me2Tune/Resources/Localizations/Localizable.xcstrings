@@ -2155,18 +2155,34 @@
         }
       }
     },
-    "settings_reset_db_message" : {
+    "settings_reset_db_failed" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "All tracks, albums and statistics will be permanently deleted. This cannot be undone. App will restart automatically."
+            "value" : "Couldn’t reset the database"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将删除所有曲库、专辑和统计数据，操作不可撤销。App 将自动重启。"
+            "value" : "无法重置数据库"
+          }
+        }
+      }
+    },
+    "settings_reset_db_message" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All tracks, albums and statistics will be removed. This cannot be undone. If the database could not be opened, the original files will be archived. The app will restart automatically."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将清空所有曲目、专辑和统计数据，操作不可撤销。如果数据库无法打开，将保留原库备份。App 将自动重启。"
           }
         }
       }

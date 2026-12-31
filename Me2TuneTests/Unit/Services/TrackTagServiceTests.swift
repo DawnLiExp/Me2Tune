@@ -105,6 +105,44 @@ struct TrackTagServiceTests {
         try await service.finishSave(receipt: receipt)
     }
 
+    @Test("Preferred scalar tags cannot overwrite multiple fallback values", arguments: ["vorbis.flac", "id3v4.mp3"])
+    func mixedTagProtection(_ name: String) async throws {
+        let (url, service) = try setup(name)
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        var original = try Data(contentsOf: url)
+        let field: TagField
+        if name == "vorbis.flac" {
+            // Keep the single Xiph lyric and prepend two ID3 lyrics in different languages.
+            let mp3 = try Data(contentsOf: Self.fixtures.appendingPathComponent("multiple-lyrics.mp3"))
+            let size = mp3[6..<10].reduce(0) { ($0 << 7) | Int($1) }
+            original.insert(contentsOf: mp3.prefix(10 + size), at: 0)
+            field = .lyrics
+        } else {
+            // Replace two APE items with equal-sized comment aliases behind a single ID3 comment.
+            func item(_ key: String, _ value: String) -> Data {
+                littleEndian(UInt32(value.utf8.count)) + littleEndian(UInt32(0)) + Data("\(key)\0\(value)".utf8)
+            }
+            for (old, new) in [(item("Title", "Original"), item("Comment", "source")),
+                               (item("CUSTOM_APE", "keep"), item("Description", "alt"))] {
+                let range = try #require(original.range(of: old))
+                original.replaceSubrange(range, with: new)
+            }
+            field = .comment
+        }
+        try original.write(to: url)
+        let before = try await service.read(url: url)
+        #expect(before.isReadOnly(field))
+        await #expect(throws: TagEditError.validation) {
+            try await service.save(trackID: UUID(), baseline: before, patch: TagPatch(fields: [field.rawValue: "overwrite"]))
+        }
+        #expect(try Data(contentsOf: url) == original)
+        let receipt = try await service.save(trackID: UUID(), baseline: before, patch: TagPatch(fields: ["TITLE": "Retitled"]))
+        let after = try await service.read(url: url)
+        #expect(after.text(.title) == "Retitled")
+        #expect(after.isReadOnly(field))
+        try await service.finishSave(receipt: receipt)
+    }
+
     @Test("Empty, invalid, multi-value, and conflicting patches never touch source")
     func rejectedPatches() async throws {
         let (url, service) = try setup("multiple-lyrics.mp3")

@@ -411,9 +411,7 @@ private struct MigrationFailedView: View {
                 .foregroundColor(.secondary)
                 .font(.callout)
 
-            Button("migration_open_settings") {
-                NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
-            }
+            SettingsLink { Text("migration_open_settings") }
             .buttonStyle(.borderedProminent)
         }
         .padding(40)

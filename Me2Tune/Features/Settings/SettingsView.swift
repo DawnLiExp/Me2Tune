@@ -6,7 +6,6 @@
 //
 
 import OSLog
-import SwiftData
 import SwiftUI
 
 private let logger = Logger.persistence
@@ -80,6 +79,7 @@ struct SettingsView: View {
     
     @State private var statisticsViewModel: StatisticsViewModel
     @State private var showResetConfirmation = false
+    @State private var resetError: String?
 
     @AppStorage("CleanMode") private var cleanMode = false
     @AppStorage("nowPlayingEnabled") private var nowPlayingEnabled = true
@@ -149,6 +149,9 @@ struct SettingsView: View {
         } message: {
             Text("theme_change_message")
         }
+        .alert("settings_reset_db_failed", isPresented: Binding(
+            get: { resetError != nil }, set: { if !$0 { resetError = nil } }
+        )) { Button("ok") { resetError = nil } } message: { Text(resetError ?? "") }
     }
     
     // MARK: - Custom Tab Bar
@@ -621,19 +624,13 @@ struct SettingsView: View {
     }
 
     private func resetDatabase() {
-        guard let storeURL = DataService.shared.modelContainer.configurations.first?.url else {
-            logger.error("❌ resetDatabase: could not resolve store URL")
-            return
+        do {
+            try DataService.shared.resetDatabase()
+            restartApp()
+        } catch {
+            logger.error("Database reset failed: \(error)")
+            resetError = error.localizedDescription
         }
-
-        let suffixes = ["", "-shm", "-wal"]
-        for suffix in suffixes {
-            let target = URL(fileURLWithPath: storeURL.path + suffix)
-            try? FileManager.default.removeItem(at: target)
-        }
-
-        logger.info("🗑️ Database reset - restarting")
-        restartApp()
     }
     
     private func restartApp() {

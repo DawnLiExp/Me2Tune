@@ -240,6 +240,20 @@ struct PlaybackLoadControllerTests {
         #expect(!registry.isMarked(tracks[0].id))
     }
 
+    @Test("恢复曲目异步解码失败后，下一首沿用最新播放意图", arguments: [false, true])
+    func restoredDecoderFailurePreservesPlaybackIntent(requestPlay: Bool) async throws {
+        let tracks = makeTracks(count: 2)
+        let core = MockLoadPlayerCore()
+        let (controller, state, _, _) = try makeController(tracks: tracks, playerCore: core)
+        try #require(await controller.restore(tracks[0]))
+        if requestPlay { controller.setPlaybackIntent(true) }
+
+        controller.handleDecodingFailure(for: tracks[0], isCurrent: true)
+
+        try #require(await waitUntil { state.currentTrackID == tracks[1].id })
+        #expect(core.playCallCount == (requestPlay ? 1 : 0))
+    }
+
     @Test("异步当前曲目失败使仍在等待的旧加载失效")
     func asynchronousCurrentFailureInvalidatesLoad() async throws {
         let tracks = makeTracks(count: 2)

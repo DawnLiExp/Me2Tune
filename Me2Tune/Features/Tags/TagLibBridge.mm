@@ -88,6 +88,13 @@ NSMutableDictionary *id3Fields(ID3v2::Tag *tag) {
     splitPair(fields, @"DISCNUMBER", @"DISCTOTAL");
     return fields;
 }
+// A patch updates both tag sets. A preferred scalar must not hide a multivalue write target.
+void addWritableFallback(NSMutableDictionary *fields, NSDictionary *fallback, NSMutableArray *readOnly) {
+    for (NSString *key in fallback) {
+        if (!fields[key]) fields[key] = fallback[key];
+        else if ([fallback[key] count] > 1) [readOnly addObject:key];
+    }
+}
 void addFallback(NSMutableDictionary *fields, Tag *tag) {
     if (!tag) return;
     for (const auto &entry : tag->properties()) {
@@ -262,7 +269,8 @@ NSDictionary *readFile(NSURL *url) {
         auto *tag = f.ID3v2Tag();
         fields = id3Fields(tag);
         synchronizedLyrics = tag && !tag->frameList("SYLT").isEmpty();
-        addFallback(fields, f.APETag()); addFallback(fields, f.ID3v1Tag());
+        addWritableFallback(fields, apeFields(f.APETag(), readOnly), readOnly);
+        addFallback(fields, f.ID3v1Tag());
         pictures = id3Pictures(tag, &primary); audio = audioProperties(f.audioProperties());
     } else if ([ext isEqual:@"wav"]) {
         RIFF::WAV::File f(url.fileSystemRepresentation);
@@ -287,9 +295,8 @@ NSDictionary *readFile(NSURL *url) {
         FLAC::File f(url.fileSystemRepresentation);
         if (!f.isValid()) throw std::runtime_error("Invalid FLAC");
         fields = xiphFields(f.xiphComment());
-        NSDictionary *fallback = id3Fields(f.ID3v2Tag());
+        addWritableFallback(fields, id3Fields(f.ID3v2Tag()), readOnly);
         synchronizedLyrics = f.ID3v2Tag() && !f.ID3v2Tag()->frameList("SYLT").isEmpty();
-        for (NSString *key in fallback) if (!fields[key]) fields[key] = fallback[key];
         addFallback(fields, f.ID3v1Tag());
         pictures = xiphPictures(f.pictureList(), &primary); audio = audioProperties(f.audioProperties());
     } else if (isOggExtension(ext)) {
