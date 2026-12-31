@@ -41,7 +41,7 @@ struct ColdStartFlashPreservationTests {
     }
 
     @Test("首次安装（无快照）：currentTrack == nil，UI 正确显示 no_track")
-    func testFreshInstallShowsNoTrack() throws {
+    func testFreshInstallShowsNoTrack() async throws {
         // 无快照的 sessionStore — 模拟首次安装
         let defaults = makeIsolatedDefaults()
         let sessionStore = PlaybackSessionStore(defaults: defaults)
@@ -53,7 +53,7 @@ struct ColdStartFlashPreservationTests {
         let dataService = try createTestDataService()
         let collectionManager = CollectionManager(dataService: dataService)
         let playerCore = StubAudioPlayerCore()
-        let coordinator = makeTestPlaybackCoordinator(
+        let coordinator = await makeTestPlaybackCoordinator(
             collectionManager: collectionManager,
             dataService: dataService,
             statisticsManager: StubStatisticsManager(),
@@ -80,12 +80,12 @@ struct ColdStartFlashPreservationTests {
     }
 
     @Test("清空播放列表后：currentTrack == nil，UI 正确显示 no_track")
-    func testClearPlaylistShowsNoTrack() throws {
+    func testClearPlaylistShowsNoTrack() async throws {
         let (dataService, _) = try makeDataServiceWithPlaylistTracks(count: 3)
         let defaults = makeIsolatedDefaults()
         let collectionManager = CollectionManager(dataService: dataService)
         let playerCore = StubAudioPlayerCore()
-        let coordinator = makeTestPlaybackCoordinator(
+        let coordinator = await makeTestPlaybackCoordinator(
             collectionManager: collectionManager,
             dataService: dataService,
             statisticsManager: StubStatisticsManager(),
@@ -135,7 +135,7 @@ struct ColdStartFlashPreservationTests {
         #expect(sessionStore.load() != nil, "快照应存在")
 
         // 创建 PlaybackStateManager 并执行恢复
-        let playlistManager = PlaylistManager(dataService: dataService)
+        let playlistManager = await PlaylistManager(dataService: dataService)
         let collectionManager = CollectionManager(dataService: dataService)
         let stateManager = PlaybackStateManager(
             playlistManager: playlistManager,

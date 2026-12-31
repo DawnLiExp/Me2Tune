@@ -11,21 +11,14 @@ import OSLog
 
 private let logger = Logger.viewModel
 
-// MARK: - Playlist Entry
-
-struct PlaylistEntry: Sendable {
-    var track: AudioTrack
-    let urlString: String
-}
-
 // MARK: - Add Tracks Result
 
 struct AddTracksResult {
     /// 实际新增的曲目数量
     let newTracksCount: Int
-    /// 第一首新增曲目在 entries 中的索引（nil 表示无新增）
+    /// 第一首新增曲目在 tracks 中的索引（nil 表示无新增）
     let firstNewTrackIndex: Int?
-    /// 已有曲目的 URL 到 entries 索引的映射
+    /// 已有曲目的 URL 到 tracks 索引的映射
     let existingTrackIndices: [URL: Int]
     private(set) var failure: AppError? = nil
 }
@@ -35,8 +28,11 @@ struct AddTracksResult {
 final class PlaylistManager {
     // MARK: - Published States
 
-    private var entries: [PlaylistEntry] = []
-    private var didLoadPlaylist = false
+    private(set) var tracks: [AudioTrack] = []
+    private(set) var isLoaded = false
+    private(set) var loadError: AppError?
+    @ObservationIgnored private var loadTask: Task<Void, Never>?
+    @ObservationIgnored private var needsReload = false
     private var needsOrderRepair = false
     var isLoading: Bool { loadingCount > 0 }
     private(set) var loadingCount = 0
@@ -44,44 +40,38 @@ final class PlaylistManager {
     // MARK: - Private Properties
 
     private let libraryStore: LibraryStore
+    private let readPlaylist: @MainActor () async throws -> PlaylistSnapshot
     private let metadataLoader: @Sendable ([URL]) async -> [AudioTrack]
 
     // MARK: - Computed Properties
 
-    var tracks: [AudioTrack] {
-        entries.map(\.track)
-    }
-
-    var loadedEntries: [PlaylistEntry]? {
-        didLoadPlaylist ? entries : nil
-    }
-
     var isEmpty: Bool {
-        entries.isEmpty
+        tracks.isEmpty
     }
 
     var count: Int {
-        entries.count
+        tracks.count
     }
 
     // MARK: - Initialization
 
     init(
         libraryStore: LibraryStore,
+        readPlaylist: (@MainActor () async throws -> PlaylistSnapshot)? = nil,
         metadataLoader: @escaping @Sendable ([URL]) async -> [AudioTrack] = { urls in
             await TrackImportReader.readBatch(urls)
         }
     ) {
         self.libraryStore = libraryStore
+        self.readPlaylist = readPlaylist ?? libraryStore.playlist
         self.metadataLoader = metadataLoader
-        loadPlaylistContent()
         logger.debug("✅ PlaylistManager initialized")
     }
 
     // MARK: - Public Methods - Query
 
     func track(at index: Int) -> AudioTrack? {
-        entries.indices.contains(index) ? entries[index].track : nil
+        tracks.indices.contains(index) ? tracks[index] : nil
     }
 
     func index(of track: AudioTrack) -> Int? {
@@ -89,13 +79,17 @@ final class PlaylistManager {
     }
 
     func index(ofID id: UUID) -> Int? {
-        entries.firstIndex(where: { $0.track.id == id })
+        tracks.firstIndex(where: { $0.id == id })
     }
 
     func refreshTrackMetadata(_ track: AudioTrack) {
-        for index in entries.indices where entries[index].track.id == track.id {
-            entries[index] = PlaylistEntry(track: track, urlString: track.url.absoluteString)
-        }
+        needsReload = loadTask != nil
+        if let index = index(ofID: track.id) { tracks[index] = track }
+    }
+
+    private var trackIndicesByURL: [String: Int] {
+        Dictionary(tracks.enumerated().lazy.map { ($1.url.absoluteString, $0) },
+                   uniquingKeysWith: { first, _ in first })
     }
 
     // MARK: - Public Methods - Add
@@ -104,6 +98,10 @@ final class PlaylistManager {
     func addTracks(urls: [URL]) async -> AddTracksResult {
         let startTime = CFAbsoluteTimeGetCurrent()
 
+        if !isLoaded, loadError == nil { await ensureLoaded() }
+        if let loadError {
+            return AddTracksResult(newTracksCount: 0, firstNewTrackIndex: nil, existingTrackIndices: [:], failure: loadError)
+        }
         let sortedURLs = await Self.sortedAudioURLs(from: urls)
 
         guard !sortedURLs.isEmpty else {
@@ -111,11 +109,8 @@ final class PlaylistManager {
             return AddTracksResult(newTracksCount: 0, firstNewTrackIndex: nil, existingTrackIndices: [:])
         }
 
-        // Build URL lookup for deduplication against current entries
-        let existingURLMap: [String: Int] = Dictionary(
-            entries.enumerated().map { ($1.urlString, $0) },
-            uniquingKeysWith: { first, _ in first }
-        )
+        // Build URL lookup for deduplication against current tracks
+        let existingURLMap = trackIndicesByURL
 
         // Separate new URLs from existing ones
         var existingTrackIndices: [URL: Int] = [:]
@@ -144,10 +139,7 @@ final class PlaylistManager {
         defer { loadingCount -= pendingCount }
 
         let loadedTracks = await metadataLoader(newURLs)
-        let currentURLMap: [String: Int] = Dictionary(
-            entries.enumerated().map { ($1.urlString, $0) },
-            uniquingKeysWith: { first, _ in first }
-        )
+        let currentURLMap = trackIndicesByURL
         existingTrackIndices = [:]
         for url in sortedURLs {
             if let index = currentURLMap[url.absoluteString] {
@@ -158,60 +150,80 @@ final class PlaylistManager {
         guard !newDTOTracks.isEmpty else {
             return AddTracksResult(newTracksCount: 0, firstNewTrackIndex: nil, existingTrackIndices: existingTrackIndices)
         }
-        let firstNewIndex = entries.count
-        let newEntries: [PlaylistEntry]
+        let firstNewIndex = tracks.count
+        let added: [AudioTrack]
         do {
-            newEntries = try libraryStore.appendPlaylistTracks(newDTOTracks)
+            added = try libraryStore.appendPlaylistTracks(newDTOTracks)
         } catch {
             logger.logError(error, context: "addTracks")
             return AddTracksResult(newTracksCount: 0, firstNewTrackIndex: nil,
                                    existingTrackIndices: existingTrackIndices, failure: error)
         }
 
-        entries.append(contentsOf: newEntries)
-        logger.logPerformance("Add \(newEntries.count) tracks", duration: CFAbsoluteTimeGetCurrent() - startTime)
-        return AddTracksResult(newTracksCount: newEntries.count, firstNewTrackIndex: firstNewIndex,
+        tracks.append(contentsOf: added)
+        logger.logPerformance("Add \(added.count) tracks", duration: CFAbsoluteTimeGetCurrent() - startTime)
+        return AddTracksResult(newTracksCount: added.count, firstNewTrackIndex: firstNewIndex,
                                existingTrackIndices: existingTrackIndices)
     }
 
     // MARK: - Public Methods - Remove
 
     func removeTrack(at index: Int) throws(AppError) {
-        guard entries.indices.contains(index) else { return }
-        try libraryStore.removePlaylistTrack(at: index, in: entries)
-        entries.remove(at: index)
+        guard tracks.indices.contains(index) else { return }
+        try libraryStore.removePlaylistTrack(at: index, in: tracks)
+        tracks.remove(at: index)
     }
 
     func clearAll() throws(AppError) {
-        guard !entries.isEmpty else { return }
-        try libraryStore.clearPlaylist(entries)
-        entries.removeAll()
+        guard !tracks.isEmpty else { return }
+        try libraryStore.clearPlaylist(tracks)
+        tracks.removeAll()
         needsOrderRepair = false
     }
 
     func moveTrack(from source: Int, to destination: Int) throws(AppError) {
-        guard entries.indices.contains(source), entries.indices.contains(destination), source != destination else { return }
-        let range = needsOrderRepair ? entries.indices : min(source, destination)..<(max(source, destination) + 1)
+        guard tracks.indices.contains(source), tracks.indices.contains(destination), source != destination else { return }
+        let range = needsOrderRepair ? tracks.indices : min(source, destination)..<(max(source, destination) + 1)
         let start = range.lowerBound
-        var reordered = Array(entries[range])
+        var reordered = Array(tracks[range])
         let moved = reordered.remove(at: source - start)
         reordered.insert(moved, at: destination - start)
 
         try libraryStore.reorderPlaylist(reordered, repairOrder: needsOrderRepair)
-        entries.replaceSubrange(range, with: reordered)
+        tracks.replaceSubrange(range, with: reordered)
         needsOrderRepair = false
     }
 
-    // MARK: - Private Methods - Persistence
+    // MARK: - Initial Load
 
-    private func loadPlaylistContent() {
-        do {
-            (entries, needsOrderRepair) = try libraryStore.playlistEntries()
-            didLoadPlaylist = true
-            logger.info("📋 Loaded \(self.entries.count) playlist tracks")
-        } catch {
-            logger.notice("No saved playlist content found")
-        }
+    func startLoading() {
+        guard !isLoaded, loadTask == nil else { return }
+        loadError = nil
+        loadTask = Task { await loadPlaylist() }
+    }
+
+    func ensureLoaded() async {
+        startLoading()
+        await loadTask?.value
+    }
+
+    private func loadPlaylist() async {
+        defer { loadTask = nil }
+        // Tag synchronization may commit while the background context still has old values.
+        repeat {
+            needsReload = false
+            do {
+                let snapshot = try await readPlaylist()
+                guard !needsReload else { continue }
+                tracks = snapshot.tracks
+                needsOrderRepair = snapshot.needsOrderRepair
+                isLoaded = true
+            } catch {
+                guard !needsReload else { continue }
+                loadError = .swiftDataFailed(underlying: error)
+                logger.logError(error, context: "loadPlaylist")
+            }
+        } while needsReload
     }
 
     // MARK: - Private Methods - URL Processing

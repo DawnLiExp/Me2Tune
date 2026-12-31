@@ -43,16 +43,16 @@ final class PlaybackOrderState {
         requested = nil
         historyEntries = []
         historyIndex = nil
-        remaining = shuffle(ids.filter { $0 != currentID })
-        nextRound = shuffle(ids)
+        remaining = isShuffling ? shuffle(ids.filter { $0 != currentID }) : []
+        nextRound = isShuffling ? shuffle(ids) : []
     }
 
     func setShuffling(_ enabled: Bool) {
         guard enabled != isShuffling else { return }
         isShuffling = enabled
         revision = UUID()
-        remaining = shuffle(ids.filter { $0 != currentID })
-        nextRound = shuffle(ids)
+        remaining = isShuffling ? shuffle(ids.filter { $0 != currentID }) : []
+        nextRound = isShuffling ? shuffle(ids) : []
         if let pending = requested {
             requested = selectionInCurrentOrder(pending)
             // The in-flight request is the navigation anchor, ahead of the new pending order.
@@ -64,15 +64,17 @@ final class PlaybackOrderState {
 
     func reconcile(ids newIDs: [UUID]) {
         let valid = Set(newIDs)
-        let previousIDs = Set(ids)
-        let added = newIDs.filter { !previousIDs.contains($0) }
+        let oldIDs = ids
         ids = newIDs
-        remaining.removeAll { !valid.contains($0) }
         let prefixCount = historyEntries.prefix((historyIndex ?? -1) + 1).filter { valid.contains($0.trackID) }.count
         historyEntries.removeAll { !valid.contains($0.trackID) }
         historyIndex = prefixCount > 0 ? prefixCount - 1 : nil
         if let currentID, !valid.contains(currentID) { self.currentID = nil }
         if let requested, !valid.contains(requested.id) { self.requested = nil }
+        guard isShuffling else { return }
+        let previousIDs = Set(oldIDs)
+        let added = newIDs.filter { !previousIDs.contains($0) }
+        remaining.removeAll { !valid.contains($0) }
         if !added.isEmpty {
             let oldRemaining = remaining
             let oldRemainingIDs = Set(oldRemaining)

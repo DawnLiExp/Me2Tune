@@ -94,7 +94,7 @@ struct DataServiceTests {
         data.insert(SDAlbumTrackEntry(trackOrder: 0, album: second, track: shared))
         try data.save()
 
-        let playlist = PlaylistManager(dataService: data)
+        let playlist = await PlaylistManager(dataService: data)
         let collection = CollectionManager(dataService: data)
         collection.populateWithSingleAlbum(first.toAlbum())
         #expect(LoadedLibrary(collection: collection, playlist: playlist) == nil)
@@ -124,10 +124,15 @@ struct DataServiceTests {
         let data = try createTestDataService()
         let collection = CollectionManager(dataService: data)
         await collection.ensureLoaded()
-        let failed = PlaylistManager(dataService: FailedPlaylistRead(base: data))
+        let failed = PlaylistManager(libraryStore: LibraryStore(dataService: data), readPlaylist: {
+            throw CocoaError(.fileReadUnknown)
+        })
+        await failed.ensureLoaded()
+        #expect(!failed.isLoaded)
+        #expect(failed.loadError != nil)
         #expect(LoadedLibrary(collection: collection, playlist: failed) == nil)
 
-        let playlist = PlaylistManager(dataService: data)
+        let playlist = await PlaylistManager(dataService: data)
         let loaded = try #require(LoadedLibrary(collection: collection, playlist: playlist))
         #expect(try loaded.artistCount(matchingTracks: 0, albums: 0) == 0)
         #expect(try loaded.artistCount(matchingTracks: 0, albums: 1) == nil)
@@ -138,13 +143,6 @@ struct DataServiceTests {
         #expect(overview.totalTracks == 1)
         #expect(overview.totalAlbums == 0)
         #expect(overview.uniqueArtists == 1)
-    }
-
-    private struct FailedPlaylistRead: TestDataServiceProxy {
-        let base: DataService
-        func fetchPlaylistTracks() throws(AppError) -> [SDTrack] {
-            throw .persistenceFailed("read playlist")
-        }
     }
 
     @Test("批量 URL 查询跨批次并包含已保存与未保存模型")
@@ -216,7 +214,7 @@ struct DataServiceTests {
     }
     
     @Test("重新读取超过两万首的播放列表，末首和总数与存储一致")
-    func playlistBeyondTwentyThousand() throws {
+    func playlistBeyondTwentyThousand() async throws {
         let data = try createTestDataService()
         let count = 20_001
         for index in 0..<count {
@@ -227,10 +225,10 @@ struct DataServiceTests {
         }
         try data.save()
 
-        let reader = DataService(context: ModelContext(data.modelContainer))
-        let tracks = try reader.fetchPlaylistTracks()
-        #expect(tracks.count == count)
-        #expect(tracks.last?.playlistOrder == count - 1)
+        let snapshot = try await LibrarySnapshotReader.playlist(in: data.modelContainer)
+        #expect(!snapshot.needsOrderRepair)
+        #expect(snapshot.tracks.count == count)
+        #expect(snapshot.tracks.enumerated().allSatisfy { $1.url.lastPathComponent == "\($0).flac" })
     }
 
     // MARK: - Album 操作测试

@@ -29,14 +29,24 @@ struct PlaylistTabView: View {
     
     var body: some View {
         Group {
-            if tracks.isEmpty, !isLoadingTracks {
+            if playerViewModel.playlistManager.loadError != nil {
+                Button("library_retry_load_playlist") {
+                    Task { await playerViewModel.retryPlaylistLoad() }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if !playerViewModel.playlistManager.isLoaded {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if tracks.isEmpty, !isLoadingTracks {
                 emptyStateView
             } else {
                 ZStack {
                     @Bindable var viewModel = playerViewModel
                     ScrollView(showsIndicators: false) {
                         LazyVStack(spacing: 0) {
-                            ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
+                            let rows = tracks.indices.lazy.map { [tracks] in (index: $0, track: tracks[$0]) }
+                            ForEach(rows, id: \.track.id) { index, track in
                                 VStack(spacing: 0) {
                                     if dropTargetIndex == index {
                                         dropIndicator

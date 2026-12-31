@@ -16,17 +16,17 @@ struct PlaylistManagerTests {
     
     // MARK: - Setup
     
-    private func setup() throws -> (PlaylistManager, DataService) {
+    private func setup() async throws -> (PlaylistManager, DataService) {
         let dataService = try createTestDataService()
-        let manager = PlaylistManager(dataService: dataService)
+        let manager = await PlaylistManager(dataService: dataService)
         return (manager, dataService)
     }
 
     // MARK: - Basic Tests
 
     @Test("初始化")
-    func testInit() throws {
-        let (manager, _) = try setup()
+    func testInit() async throws {
+        let (manager, _) = try await setup()
         #expect(manager.tracks.isEmpty)
         #expect(manager.count == 0)
         #expect(manager.isEmpty)
@@ -37,7 +37,7 @@ struct PlaylistManagerTests {
     // MARK: - Query Tests
 
     @Test("通过索引获取曲目")
-    func testTrackAtIndex() throws {
+    func testTrackAtIndex() async throws {
         let dataService = try createTestDataService()
         
         let track1 = SDTrack.makeSample(title: "Song 1", urlString: "file:///song1.mp3")
@@ -47,7 +47,7 @@ struct PlaylistManagerTests {
         try dataService.save()
         
         // Init manager AFTER data is in DB
-        let manager = PlaylistManager(dataService: dataService)
+        let manager = await PlaylistManager(dataService: dataService)
         
         #expect(manager.count == 1)
         let retrieved = manager.track(at: 0)
@@ -57,8 +57,8 @@ struct PlaylistManagerTests {
     }
 
     @Test("获取曲目索引")
-    func testIndexOfTrack() throws {
-        let (_, dataService) = try setup()
+    func testIndexOfTrack() async throws {
+        let (_, dataService) = try await setup()
         
         let track1 = SDTrack.makeSample(title: "Song 1", urlString: "file:///song1.mp3")
         track1.isInPlaylist = true
@@ -66,7 +66,7 @@ struct PlaylistManagerTests {
         dataService.insert(track1)
         try dataService.save()
         
-        let manager2 = PlaylistManager(dataService: dataService)
+        let manager2 = await PlaylistManager(dataService: dataService)
         
         let dto = manager2.tracks[0]
         #expect(manager2.index(of: dto) == 0)
@@ -90,7 +90,7 @@ struct PlaylistManagerTests {
 
     @Test("移除曲目")
     func testRemoveTrack() async throws {
-        let (manager, dataService) = try setup()
+        let (manager, dataService) = try await setup()
         
         // Create dummy files
         let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -130,7 +130,7 @@ struct PlaylistManagerTests {
         let store = directory.appendingPathComponent("test.store")
         let data = try createSQLiteTestDataService(at: store)
         _ = try seedPlaylist(Array(urls.prefix(5)), in: data)
-        let manager = PlaylistManager(dataService: data)
+        let manager = await PlaylistManager(dataService: data)
 
         try manager.removeTrack(at: 0)
         try manager.removeTrack(at: 1)
@@ -144,18 +144,18 @@ struct PlaylistManagerTests {
         let stored = try reopened.fetchPlaylistTracks()
         #expect(stored.map(\.playlistOrder) == [1, 3, 4, 5, 6])
         #expect(stored.map(\.stableId) == manager.tracks.map(\.id))
-        try PlaylistManager(dataService: reopened).clearAll()
+        try await PlaylistManager(dataService: reopened).clearAll()
         #expect(try createSQLiteTestDataService(at: store).fetchPlaylistTracks().isEmpty)
     }
 
     @Test("旧列表仅在首次拖动成功后整理重复或缺失的排序号", arguments: [false, true])
-    func repairLegacyPlaylistOrder(missing: Bool) throws {
+    func repairLegacyPlaylistOrder(missing: Bool) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = directory.appendingPathComponent("test.store")
         let data = try createSQLiteTestDataService(at: store)
-        let orders: [Int?] = [missing ? nil : 7, 7, 12, 14]
+        let orders: [Int?] = missing ? [nil, 7, 12, 14] : [2, 7, 7, 14]
         var ids: [UUID] = []
         for (index, order) in orders.enumerated() {
             let track = SDTrack.makeSample(urlString: "file:///legacy/\(index).mp3")
@@ -165,33 +165,33 @@ struct PlaylistManagerTests {
             ids.append(track.stableId)
         }
         try data.save()
-        if !missing { ids[0...1].sort { $0.uuidString < $1.uuidString } }
+        if !missing { ids[1...2].sort { $0.uuidString < $1.uuidString } }
 
         let source = ReopenablePlaylistService(base: try createSQLiteTestDataService(at: store, allowsSave: false))
-        let manager = PlaylistManager(dataService: source)
+        let manager = await PlaylistManager(dataService: source)
         #expect(manager.tracks.map(\.id) == ids)
         #expect(throws: AppError.self) { try manager.moveTrack(from: 2, to: 3) }
         #expect(manager.tracks.map(\.id) == ids)
         source.base = try createSQLiteTestDataService(at: store)
-        #expect(try source.fetchPlaylistTracks().map(\.playlistOrder) == orders)
+        #expect(try source.base.fetchPlaylistTracks().map(\.playlistOrder) == orders)
         try manager.moveTrack(from: 2, to: 3)
         ids.swapAt(2, 3)
         source.base = try createSQLiteTestDataService(at: store)
-        let repaired = try source.fetchPlaylistTracks()
+        let repaired = try source.base.fetchPlaylistTracks()
         #expect(repaired.map(\.stableId) == ids)
         #expect(repaired.map(\.playlistOrder) == [0, 1, 2, 3])
 
         try manager.removeTrack(at: 0)
         try manager.moveTrack(from: 1, to: 0)
         source.base = try createSQLiteTestDataService(at: store)
-        let moved = try source.fetchPlaylistTracks()
+        let moved = try source.base.fetchPlaylistTracks()
         #expect(moved.map(\.playlistOrder) == [1, 2, 3])
         #expect(moved.map(\.stableId) == manager.tracks.map(\.id))
     }
 
     @Test("清空所有曲目")
-    func testClearAll() throws {
-        let (_, dataService) = try setup()
+    func testClearAll() async throws {
+        let (_, dataService) = try await setup()
         
         let track1 = SDTrack.makeSample(title: "Song 1", urlString: "file:///song1.mp3")
         track1.isInPlaylist = true
@@ -199,7 +199,7 @@ struct PlaylistManagerTests {
         dataService.insert(track1)
         try dataService.save()
         
-        let manager2 = PlaylistManager(dataService: dataService)
+        let manager2 = await PlaylistManager(dataService: dataService)
         #expect(manager2.count == 1)
         
         try manager2.clearAll()
@@ -211,8 +211,8 @@ struct PlaylistManagerTests {
     // MARK: - Reorder Tests
 
     @Test("移动曲目顺序")
-    func testMoveTrack() throws {
-        let (_, dataService) = try setup()
+    func testMoveTrack() async throws {
+        let (_, dataService) = try await setup()
         
         let track1 = SDTrack.makeSample(title: "Song 1", urlString: "file:///song1.mp3")
         track1.isInPlaylist = true
@@ -231,7 +231,7 @@ struct PlaylistManagerTests {
         
         try dataService.save()
         
-        let manager2 = PlaylistManager(dataService: dataService)
+        let manager2 = await PlaylistManager(dataService: dataService)
         
         // Move Song 1 to the end (index 2)
         try manager2.moveTrack(from: 0, to: 2)
@@ -247,15 +247,6 @@ struct PlaylistManagerTests {
         #expect(dbTracks.first(where: { $0.title == "Song 1" })?.playlistOrder == 2)
     }
 }
-
-// Since loadPlaylistContent is private, but I need it to sync for these manual DB injection tests.
-// Actually, PlaylistManager.loadPlaylistContent() is private.
-// I should use addTracks to test the flow properly, but for unit testing internal state,
-// I might need to make it internal or test via public API.
-// Wait, view_file showed:
-// 191:     private func loadPlaylistContent() {
-// So I can't call it. But init calls it.
-// If I inject data into DataService BEFORE creating manager, it should work.
 
 extension PlaylistManagerTests {
     // MARK: - Add Tests
@@ -337,7 +328,7 @@ extension PlaylistManagerTests {
         dataService.insert(SDAlbumTrackEntry(trackOrder: 7, album: album, track: existingTrack))
         try dataService.save()
 
-        let manager = PlaylistManager(dataService: dataService)
+        let manager = await PlaylistManager(dataService: dataService)
         let result = await manager.addTracks(urls: [newFile, existingFile])
 
         #expect(result.newTracksCount == 2)
@@ -375,7 +366,7 @@ extension PlaylistManagerTests {
 
     @Test("添加曲目")
     func testAddTracks() async throws {
-        let (manager, dataService) = try setup()
+        let (manager, dataService) = try await setup()
         
         let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
@@ -401,7 +392,7 @@ extension PlaylistManagerTests {
 
     @Test("从目录添加曲目")
     func testAddTracksFromDirectory() async throws {
-        let (manager, _) = try setup()
+        let (manager, _) = try await setup()
         
         let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let subDir = tempDir.appendingPathComponent("subdir", isDirectory: true)
@@ -419,7 +410,7 @@ extension PlaylistManagerTests {
 
     @Test("从真实 Ogg 文件读取曲目并保存编码", arguments: ["vorbis.ogg", "opus.oga", "opus.opus"])
     func testAddOggTrack(_ name: String) async throws {
-        let (manager, dataService) = try setup()
+        let (manager, dataService) = try await setup()
 
         let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
@@ -446,7 +437,7 @@ extension PlaylistManagerTests {
 
     @Test("按目录排序URL")
     func testSortURLsByDirectory() async throws {
-        let (manager, _) = try setup()
+        let (manager, _) = try await setup()
         
         let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let dirA = tempDir.appendingPathComponent("a", isDirectory: true)
@@ -473,7 +464,7 @@ extension PlaylistManagerTests {
     }
 
     @Test("初始化时已有数据")
-    func testInitWithData() throws {
+    func testInitWithData() async throws {
         let dataService = try createTestDataService()
         let track1 = SDTrack.makeSample(title: "Existing", urlString: "file:///existing.mp3")
         track1.isInPlaylist = true
@@ -481,7 +472,7 @@ extension PlaylistManagerTests {
         dataService.insert(track1)
         try dataService.save()
         
-        let manager = PlaylistManager(dataService: dataService)
+        let manager = await PlaylistManager(dataService: dataService)
         #expect(manager.count == 1)
         #expect(manager.tracks.first?.title == "Existing")
     }
@@ -490,7 +481,7 @@ extension PlaylistManagerTests {
 extension PlaylistManagerTests {
     @Test("同批重复 URL 只加入一次并复用已有模型", arguments: [false, true])
     func testRepeatedURLInBatch(alreadyStored: Bool) async throws {
-        let (manager, service) = try setup()
+        let (manager, service) = try await setup()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -525,11 +516,11 @@ extension PlaylistManagerTests {
         let a = try #require(FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
             .first { $0.lastPathComponent == "A.mp3" })
         let store = directory.appendingPathComponent("test.store")
-        let manager = PlaylistManager(dataService: try createSQLiteTestDataService(at: store))
+        let manager = try await PlaylistManager(dataService: createSQLiteTestDataService(at: store))
         let result = await manager.addTracks(urls: [folder, a, a])
         #expect(result.newTracksCount == 2)
         #expect(manager.tracks.map { $0.url.lastPathComponent } == ["A.mp3", "B.mp3"])
-        let reopened = PlaylistManager(dataService: try createSQLiteTestDataService(at: store))
+        let reopened = try await PlaylistManager(dataService: createSQLiteTestDataService(at: store))
         #expect(reopened.tracks.map(\.id) == manager.tracks.map(\.id))
         let again = await reopened.addTracks(urls: [a])
         #expect(again.existingTrackIndices[a] == 0 && again.newTracksCount == 0)
@@ -538,7 +529,7 @@ extension PlaylistManagerTests {
     @Test("排序保留多目录、数字、中文及相等键的原比较规则")
     func testSortMatchesOriginalComparator() async throws {
         #expect(Locale.current.identifier == "en_US")
-        let (manager, _) = try setup()
+        let (manager, _) = try await setup()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let names = ["乙/曲目10.mp3", "a/曲目2.mp3", "a/曲目10.mp3", "a/曲目02.mp3",
@@ -560,6 +551,62 @@ extension PlaylistManagerTests {
         #expect(result.newTracksCount == expected.count)
     }
 
+    @Test("启动导入与恢复复用一次读取，保留已有曲目和索引")
+    func importDuringInitialRead() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let urls = try makeImportFiles(in: directory, names: ["a", "b"])
+        let service = try createTestDataService()
+        let ids = try seedPlaylist([urls[0]], in: service)
+        let store = LibraryStore(dataService: service)
+        let gate = SuspensionGate()
+        var reads = 0
+        let manager = PlaylistManager(libraryStore: store, readPlaylist: {
+            reads += 1
+            if reads == 1 { await gate.suspend() }
+            return try await store.playlist()
+        })
+        let adding = Task { await manager.addTracks(urls: urls) }
+        await gate.waitUntilStarted()
+        manager.startLoading()
+        #expect(!manager.isLoaded)
+        #expect(try service.fetchPlaylistTracks().map(\.stableId) == ids)
+        gate.finish()
+        let result = await adding.value
+        #expect(reads == 1)
+        #expect(result.existingTrackIndices[urls[0]] == 0)
+        #expect(result.firstNewTrackIndex == 1)
+        #expect(manager.tracks.map(\.url) == urls)
+        #expect(manager.tracks.first?.id == ids[0])
+    }
+
+    @Test("首次读取期间提交的标签不会被旧快照覆盖")
+    func refreshDuringInitialRead() async throws {
+        let service = try createTestDataService()
+        let store = LibraryStore(dataService: service)
+        _ = try seedPlaylist([URL(fileURLWithPath: "/song.mp3")], in: service)
+        let gate = SuspensionGate()
+        var reads = 0
+        let manager = PlaylistManager(libraryStore: store, readPlaylist: {
+            let snapshot = try await store.playlist()
+            reads += 1
+            if reads == 1 { await gate.suspend() }
+            return snapshot
+        })
+        manager.startLoading()
+        await gate.waitUntilStarted()
+        defer { gate.finish() }
+        let record = try #require(service.fetchPlaylistTracks().first)
+        record.title = "Updated"
+        try service.save()
+        manager.refreshTrackMetadata(record.toAudioTrack())
+        gate.finish()
+        await manager.ensureLoaded()
+        #expect(manager.tracks.first?.title == "Updated")
+        #expect(reads == 2)
+    }
+
     @Test("重叠导入按完成顺序提交并使用重排后的索引", arguments: [false, true], [false, true])
     func testConcurrentImports(overlapping: Bool, secondFinishesFirst: Bool) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -570,7 +617,9 @@ extension PlaylistManagerTests {
         let service = try createSQLiteTestDataService(at: storeURL)
         let initialIDs = try seedPlaylist(Array(urls.prefix(2)), in: service)
         let gate = PlaylistMetadataGate()
-        let manager = PlaylistManager(libraryStore: LibraryStore(dataService: service)) { await gate.load($0) }
+        let manager = PlaylistManager(libraryStore: LibraryStore(dataService: service), metadataLoader: gate.load)
+        await manager.ensureLoaded()
+        try #require(manager.isLoaded)
         let secondURL = overlapping ? urls[2] : urls[3]
         let first = Task { await manager.addTracks(urls: [urls[2], urls[0]]) }
         await gate.waitForBatch(0)
@@ -622,7 +671,9 @@ extension PlaylistManagerTests {
         let service = try createTestDataService()
         _ = try seedPlaylist([urls[0]], in: service)
         let gate = PlaylistMetadataGate()
-        let manager = PlaylistManager(libraryStore: LibraryStore(dataService: service)) { await gate.load($0) }
+        let manager = PlaylistManager(libraryStore: LibraryStore(dataService: service), metadataLoader: gate.load)
+        await manager.ensureLoaded()
+        try #require(manager.isLoaded)
         await confirmation("isLoading invalidates when loading starts") { changed in
             withObservationTracking { _ = manager.isLoading } onChange: { changed() }
             let pending = Task { await manager.addTracks(urls: [urls[0], urls[1], urls[2]]) }
@@ -658,7 +709,9 @@ extension PlaylistManagerTests {
         let service = try createTestDataService()
         _ = try seedPlaylist(Array(urls.prefix(2)), in: service)
         let gate = PlaylistMetadataGate()
-        let manager = PlaylistManager(libraryStore: LibraryStore(dataService: service)) { await gate.load($0) }
+        let manager = PlaylistManager(libraryStore: LibraryStore(dataService: service), metadataLoader: gate.load)
+        await manager.ensureLoaded()
+        try #require(manager.isLoaded)
         let pending = Task { await manager.addTracks(urls: urls) }
         await gate.waitForBatch(0)
         #expect(gate.requests == [[urls[2]]])
@@ -688,7 +741,9 @@ extension PlaylistManagerTests {
         try service.save()
         let failing = SecondFetchFailureService(base: service)
         let gate = PlaylistMetadataGate()
-        let manager = PlaylistManager(libraryStore: LibraryStore(dataService: failing)) { await gate.load($0) }
+        let manager = PlaylistManager(libraryStore: LibraryStore(dataService: failing), metadataLoader: gate.load)
+        await manager.ensureLoaded()
+        try #require(manager.isLoaded)
         let pending = Task { await manager.addTracks(urls: [urls[258]]) }
         await gate.waitForBatch(0)
         let failed = Task { await manager.addTracks(urls: Array(urls.prefix(258))) }
@@ -747,7 +802,7 @@ extension PlaylistManagerTests {
         service.insert(albumTrack)
         try service.save()
         let failing = SecondFetchFailureService(base: service)
-        let manager = PlaylistManager(dataService: failing)
+        let manager = await PlaylistManager(dataService: failing)
         let result = await manager.addTracks(urls: urls)
         #expect(failing.fetchCalls == 2)
         #expect(result.newTracksCount == 0)

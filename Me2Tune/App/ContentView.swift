@@ -208,10 +208,13 @@ struct ContentView: View {
     // MARK: - Search
 
     private var searchOverlay: some View {
-        SearchOverlayView(
+        let playlist = playerViewModel.playlistManager
+        let ready = (playlist.isLoaded || playlist.loadError != nil)
+            && (collectionManager.isLoaded || collectionManager.loadError != nil)
+        return SearchOverlayView(
             isPresented: $showSearchOverlay,
-            searchData: collectionManager.isLoaded || collectionManager.loadError != nil ? SearchOverlayView.SearchData(
-                playlist: playerViewModel.playlistManager.tracks,
+            searchData: ready ? SearchOverlayView.SearchData(
+                playlist: playlist.tracks,
                 albums: collectionManager.albums
             ) : nil,
             onResultSelected: handleSearchResult

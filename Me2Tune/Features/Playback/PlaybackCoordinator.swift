@@ -155,7 +155,7 @@ final class PlaybackCoordinator {
 
     init(
         collectionManager: CollectionManager,
-        libraryStore: LibraryStore,
+        playlistManager: PlaylistManager,
         statisticsManager: any StatisticsManagerProtocol,
         playerCore: (any AudioPlayerCoreProtocol)? = nil,
         defaults: UserDefaults = .standard,
@@ -166,7 +166,7 @@ final class PlaybackCoordinator {
         self.playbackOrder = playbackOrder
         self.defaults = defaults
         self.collectionManager = collectionManager
-        self.playlistManager = PlaylistManager(libraryStore: libraryStore)
+        self.playlistManager = playlistManager
         self.playbackStateManager = PlaybackStateManager(
             playlistManager: self.playlistManager,
             collectionManager: collectionManager,
@@ -234,6 +234,7 @@ final class PlaybackCoordinator {
         // A second play action only updates intent while the selected track is loading.
         guard !loadController.hasPendingStart else { return }
         if playbackStateManager.currentTrack == nil {
+            guard playlistManager.isLoaded else { return }
             playbackStateManager.switchToPlaylist()
         }
         let ids = playbackStateManager.currentTracks.map(\.id)
@@ -380,7 +381,7 @@ final class PlaybackCoordinator {
     }
 
     func clearPlaylist() throws(AppError) {
-        guard !isPlaybackBlockedForTagSave else { return }
+        guard playlistManager.isLoaded, !isPlaybackBlockedForTagSave else { return }
         try playlistManager.clearAll()
         playbackStateManager.handlePlaylistCleared()
         failedTrackRegistry.pruneStale(keeping: Set(playbackStateManager.currentTracks.map(\.id)))
@@ -427,11 +428,32 @@ final class PlaybackCoordinator {
     @discardableResult
     func restoreState() async -> Bool {
         guard !isPlaybackBlockedForTagSave else { return false }
-        guard let savedVolume = await playbackStateManager.restoreState(),
-              !isPlaybackBlockedForTagSave else { return false }
-        setVolume(savedVolume, immediately: true)
-        guard let track = playbackStateManager.currentTrack else { return false }
+        playlistManager.startLoading()
+        if let savedVolume = await playbackStateManager.restoreState() {
+            setVolume(savedVolume, immediately: true)
+        }
+        if playbackStateManager.playingSource == .playlist {
+            return await loadPlaylist()
+        }
+        return await restoreCurrentTrack()
+    }
 
+    @discardableResult
+    func loadPlaylist() async -> Bool {
+        let request = loadController.generation
+        await playlistManager.ensureLoaded()
+        guard playlistManager.isLoaded, loadController.generation == request,
+              playbackStateManager.playingSource == .playlist, !isPlaybackBlockedForTagSave else { return false }
+        if playbackStateManager.currentTrack == nil {
+            playbackStateManager.setCurrentTrack(id: nil)
+            if loadController.wantsPlayback { play() }
+            return false
+        }
+        return await restoreCurrentTrack()
+    }
+
+    private func restoreCurrentTrack() async -> Bool {
+        guard let track = playbackStateManager.currentTrack else { return false }
         resetOrder()
         activationArtworkTask?.cancel()
         return await loadController.restore(track)

@@ -1,7 +1,52 @@
 import Foundation
 import SwiftData
 
+nonisolated struct PlaylistSnapshot: Sendable {
+    let tracks: [AudioTrack]
+    let needsOrderRepair: Bool
+}
+
 nonisolated enum LibrarySnapshotReader {
+    static var orderedPlaylist: FetchDescriptor<SDTrack> {
+        FetchDescriptor(
+            predicate: #Predicate { $0.isInPlaylist == true },
+            sortBy: [SortDescriptor(\.playlistOrder), SortDescriptor(\.stableId)]
+        )
+    }
+
+    @concurrent
+    static func playlist(in container: ModelContainer) async throws -> PlaylistSnapshot {
+        // Decode in two independent contexts. Only value types cross the boundary.
+        let split = try ModelContext(container).fetchCount(orderedPlaylist) / 2
+        async let first = playlistPage(in: container, offset: 0, limit: split)
+        let last = try await playlistPage(in: container, offset: split, limit: nil)
+        let head = try await first
+        let tied = head.lastOrder != nil && head.lastOrder == last.firstOrder
+        return PlaylistSnapshot(tracks: head.tracks + last.tracks,
+                                needsOrderRepair: head.needsRepair || last.needsRepair || tied)
+    }
+
+    @concurrent
+    private static func playlistPage(in container: ModelContainer, offset: Int, limit: Int?) async throws
+        -> (tracks: [AudioTrack], firstOrder: Int?, lastOrder: Int?, needsRepair: Bool) {
+        guard limit != 0 else { return ([], nil, nil, false) }
+        var query = orderedPlaylist
+        query.fetchOffset = offset
+        query.fetchLimit = limit
+        let context = ModelContext(container)
+        let records = try context.fetch(query)
+        var previousOrder: Int?
+        var needsOrderRepair = false
+        let tracks = try records.map { record in
+            try Task.checkCancellation()
+            let order = record.playlistOrder
+            if order == nil || order == previousOrder { needsOrderRepair = true }
+            previousOrder = order
+            return record.toAudioTrack()
+        }
+        return (tracks, records.first?.playlistOrder, previousOrder, needsOrderRepair)
+    }
+
     static var orderedAlbums: FetchDescriptor<SDAlbum> {
         FetchDescriptor(sortBy: [SortDescriptor(\.displayOrder), SortDescriptor(\.stableId)])
     }

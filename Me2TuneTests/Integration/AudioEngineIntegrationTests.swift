@@ -74,7 +74,7 @@ struct AudioEngineIntegrationTests {
         defer { for track in tracks { try? FileManager.default.removeItem(at: track.url) } }
         let data = try createTestDataService()
         let core = AudioPlayerCore()
-        let coordinator = makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
+        let coordinator = await makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
             dataService: data, statisticsManager: EngineTestStatistics(), playerCore: core)
         defer { core.prepareForTrackSwitch() }
         let result = await coordinator.addTracksToPlaylist(urls: tracks.map(\.url))
@@ -99,7 +99,7 @@ struct AudioEngineIntegrationTests {
         defer { try? FileManager.default.removeItem(at: track.url) }
         let data = try createTestDataService()
         let core = AudioPlayerCore()
-        let coordinator = makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
+        let coordinator = await makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
             dataService: data, playerCore: core)
         let viewModel = PlayerViewModel(coordinator: coordinator)
         defer { core.prepareForTrackSwitch() }
@@ -139,7 +139,7 @@ struct AudioEngineIntegrationTests {
         let core = AudioPlayerCore()
         let cover = HeldPlaybackArtwork(holdingNext: track.url)
         let effects = RecordingPlaybackEffects()
-        let coordinator = makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
+        let coordinator = await makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
             dataService: data, playerCore: core, defaults: defaults, effects: effects, artworkProvider: cover)
         defer { cover.release(); core.prepareForTrackSwitch() }
         let restore: Task<Bool, Never>?
@@ -197,7 +197,7 @@ struct AudioEngineIntegrationTests {
         let cache = ArtworkCacheService(cacheDirectory: url.deletingLastPathComponent().appendingPathComponent("artwork"))
         let core = AudioPlayerCore()
         let collection = CollectionManager(dataService: data)
-        let coordinator = makeTestPlaybackCoordinator(collectionManager: collection,
+        let coordinator = await makeTestPlaybackCoordinator(collectionManager: collection,
             dataService: data, statisticsManager: EngineTestStatistics(), playerCore: core, artworkProvider: cache)
         coordinator.playPlaylistTrack(at: 0)
         defer { core.prepareForTrackSwitch() }
@@ -263,7 +263,7 @@ struct AudioEngineIntegrationTests {
         defer { try? FileManager.default.removeItem(at: track.url) }
         let data = try createTestDataService()
         let core = AudioPlayerCore()
-        let coordinator = makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
+        let coordinator = await makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
             dataService: data, statisticsManager: EngineTestStatistics(), playerCore: core)
         #expect(!coordinator.canSeek)
         coordinator.playAlbum(Album(id: UUID(), name: "Lyrics", folderURL: nil, tracks: [track]))
@@ -292,7 +292,7 @@ struct AudioEngineIntegrationTests {
         defer { try? FileManager.default.removeItem(at: track.url) }
         let data = try createTestDataService()
         let core = AudioPlayerCore()
-        let coordinator = makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
+        let coordinator = await makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
             dataService: data, statisticsManager: EngineTestStatistics(), playerCore: core)
         let progress = coordinator.playbackProgressState
         defer { core.prepareForTrackSwitch() }
@@ -536,7 +536,7 @@ struct AudioEngineIntegrationTests {
         let data = try createTestDataService()
         let defaults = try #require(UserDefaults(suiteName: "Me2TuneShuffleEngine.\(UUID())"))
         let core = AudioPlayerCore()
-        let coordinator = makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
+        let coordinator = await makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
                                               dataService: data, statisticsManager: EngineTestStatistics(),
                                               playerCore: core, defaults: defaults)
         coordinator.toggleShuffle()
@@ -559,7 +559,7 @@ struct AudioEngineIntegrationTests {
         let data = try createTestDataService()
         let defaults = try #require(UserDefaults(suiteName: "Me2TuneShuffleEngine.\(UUID())"))
         let core = AudioPlayerCore()
-        let coordinator = makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
+        let coordinator = await makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
                                               dataService: data, statisticsManager: EngineTestStatistics(),
                                               playerCore: core, defaults: defaults)
         coordinator.playAlbum(Album(id: UUID(), name: "Modes", folderURL: nil, tracks: tracks))
@@ -592,7 +592,7 @@ struct AudioEngineIntegrationTests {
         try data.save()
         let defaults = try #require(UserDefaults(suiteName: "Me2TuneShuffleEngine.\(UUID())"))
         let core = AudioPlayerCore()
-        let coordinator = makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
+        let coordinator = await makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
                                               dataService: data, statisticsManager: EngineTestStatistics(),
                                               playerCore: core, defaults: defaults)
         coordinator.playPlaylistTrack(at: 0)
@@ -621,7 +621,7 @@ struct AudioEngineIntegrationTests {
         let album = try #require(collection.albums.first)
         if !playingAlbum { _ = try store.appendPlaylistTracks(tracks) }
         let core = AudioPlayerCore()
-        let coordinator = makeTestPlaybackCoordinator(collectionManager: collection, dataService: data, playerCore: core)
+        let coordinator = await makeTestPlaybackCoordinator(collectionManager: collection, dataService: data, playerCore: core)
         let vm = PlayerViewModel(coordinator: coordinator)
         defer { core.prepareForTrackSwitch() }
 

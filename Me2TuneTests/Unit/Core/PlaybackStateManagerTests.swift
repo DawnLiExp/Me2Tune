@@ -17,9 +17,9 @@ struct PlaybackStateManagerTests {
     
     // MARK: - Setup Helpers
     
-    private func setup() throws -> (PlaybackStateManager, PlaylistManager, CollectionManager, DataService) {
+    private func setup() async throws -> (PlaybackStateManager, PlaylistManager, CollectionManager, DataService) {
         let dataService = try createTestDataService()
-        let playlistManager = PlaylistManager(dataService: dataService)
+        let playlistManager = await PlaylistManager(dataService: dataService)
         let collectionManager = CollectionManager(dataService: dataService)
         let manager = PlaybackStateManager(
             playlistManager: playlistManager,
@@ -28,7 +28,7 @@ struct PlaybackStateManagerTests {
         return (manager, playlistManager, collectionManager, dataService)
     }
     
-    private func setupWithPlaylistTracks(count: Int) throws -> (PlaybackStateManager, PlaylistManager, DataService, [SDTrack]) {
+    private func setupWithPlaylistTracks(count: Int) async throws -> (PlaybackStateManager, PlaylistManager, DataService, [SDTrack]) {
         let dataService = try createTestDataService()
         var tracks: [SDTrack] = []
         
@@ -44,7 +44,7 @@ struct PlaybackStateManagerTests {
         }
         try dataService.save()
         
-        let playlistManager = PlaylistManager(dataService: dataService)
+        let playlistManager = await PlaylistManager(dataService: dataService)
         let collectionManager = CollectionManager(dataService: dataService)
         let manager = PlaybackStateManager(
             playlistManager: playlistManager,
@@ -97,8 +97,8 @@ struct PlaybackStateManagerTests {
     // MARK: - 初始化测试
     
     @Test("初始化")
-    func testInit() throws {
-        let (manager, _, _, _) = try setup()
+    func testInit() async throws {
+        let (manager, _, _, _) = try await setup()
         
         #expect(manager.currentTracks.isEmpty)
         #expect(manager.currentTrackID == nil)
@@ -110,8 +110,8 @@ struct PlaybackStateManagerTests {
     // MARK: - 播放源切换测试
     
     @Test("切换到播放列表")
-    func testSwitchToPlaylist() throws {
-        let (manager, playlistManager, _, _) = try setupWithPlaylistTracks(count: 3)
+    func testSwitchToPlaylist() async throws {
+        let (manager, playlistManager, _, _) = try await setupWithPlaylistTracks(count: 3)
         _ = playlistManager
         
         manager.switchToPlaylist()
@@ -122,8 +122,8 @@ struct PlaybackStateManagerTests {
     }
     
     @Test("切换到专辑")
-    func testSwitchToAlbum() throws {
-        let (manager, _, _, dataService) = try setup()
+    func testSwitchToAlbum() async throws {
+        let (manager, _, _, dataService) = try await setup()
         
         let (album, _) = createTestAlbum(name: "Test Album", trackCount: 5, dataService: dataService)
         
@@ -135,8 +135,8 @@ struct PlaybackStateManagerTests {
     }
 
     @Test("跨来源切换到专辑时立即暴露目标曲目")
-    func testSwitchToAlbumSelectingTrackImmediatelyResolvesCurrentTrack() throws {
-        let (manager, _, dataService, _) = try setupWithPlaylistTracks(count: 3)
+    func testSwitchToAlbumSelectingTrackImmediatelyResolvesCurrentTrack() async throws {
+        let (manager, _, dataService, _) = try await setupWithPlaylistTracks(count: 3)
         let (album, _) = createTestAlbum(name: "Target Album", trackCount: 4, dataService: dataService)
 
         manager.switchToPlaylist(selecting: 0)
@@ -148,8 +148,8 @@ struct PlaybackStateManagerTests {
     }
 
     @Test("跨来源切换回播放列表时立即暴露目标曲目")
-    func testSwitchToPlaylistSelectingTrackImmediatelyResolvesCurrentTrack() throws {
-        let (manager, playlistManager, dataService, _) = try setupWithPlaylistTracks(count: 3)
+    func testSwitchToPlaylistSelectingTrackImmediatelyResolvesCurrentTrack() async throws {
+        let (manager, playlistManager, dataService, _) = try await setupWithPlaylistTracks(count: 3)
         let (album, _) = createTestAlbum(name: "Source Album", trackCount: 2, dataService: dataService)
 
         manager.switchToAlbum(album, selecting: 1)
@@ -163,8 +163,8 @@ struct PlaybackStateManagerTests {
     // MARK: - 计算属性测试
 
     @Test("移动选中曲目或其他曲目后，当前索引按 ID 跟随列表", arguments: [(1, 3, 3), (0, 2, 0), (3, 1, 2)])
-    func currentTrackFollowsPlaylistMove(from source: Int, to destination: Int, expectedIndex: Int) throws {
-        let (manager, playlist, _, _) = try setupWithPlaylistTracks(count: 4)
+    func currentTrackFollowsPlaylistMove(from source: Int, to destination: Int, expectedIndex: Int) async throws {
+        let (manager, playlist, _, _) = try await setupWithPlaylistTracks(count: 4)
         manager.switchToPlaylist(selecting: 1)
         let current = try #require(manager.currentTrack)
 
@@ -178,7 +178,7 @@ struct PlaybackStateManagerTests {
 
     @Test("同 ID 元数据更新仍通知当前曲目的观察者", arguments: [false, true])
     func testCurrentTrackMetadataObservation(albumSource: Bool) async throws {
-        let (_, playlist, dataService, _) = try setupWithPlaylistTracks(count: 2)
+        let (_, playlist, dataService, _) = try await setupWithPlaylistTracks(count: 2)
         let collection = CollectionManager(dataService: dataService)
         defer { withExtendedLifetime((playlist, collection)) {} }
         let manager = PlaybackStateManager(playlistManager: playlist, collectionManager: collection, sessionStore: makeSessionStore())
@@ -217,8 +217,8 @@ struct PlaybackStateManagerTests {
     }
 
     @Test("当前曲目查询的无效 ID、索引和来源隔离", arguments: [false, true])
-    func testCurrentTrackLookupBoundaries(albumSource: Bool) throws {
-        let (manager, playlist, dataService, _) = try setupWithPlaylistTracks(count: 2)
+    func testCurrentTrackLookupBoundaries(albumSource: Bool) async throws {
+        let (manager, playlist, dataService, _) = try await setupWithPlaylistTracks(count: 2)
         defer { withExtendedLifetime(playlist) {} }
         let (album, _) = createTestAlbum(name: "Isolated", trackCount: 2, dataService: dataService)
         if albumSource { manager.switchToAlbum(album, selecting: 1) }
@@ -246,8 +246,8 @@ struct PlaybackStateManagerTests {
     }
     
     @Test("currentTrack - 有效索引")
-    func testCurrentTrackValid() throws {
-        let (manager, playlistManager, _, _) = try setupWithPlaylistTracks(count: 3)
+    func testCurrentTrackValid() async throws {
+        let (manager, playlistManager, _, _) = try await setupWithPlaylistTracks(count: 3)
         _ = playlistManager
         
         manager.switchToPlaylist()
@@ -258,8 +258,8 @@ struct PlaybackStateManagerTests {
     }
     
     @Test("currentTrack - 无效索引")
-    func testCurrentTrackInvalid() throws {
-        let (manager, playlistManager, _, _) = try setupWithPlaylistTracks(count: 3)
+    func testCurrentTrackInvalid() async throws {
+        let (manager, playlistManager, _, _) = try await setupWithPlaylistTracks(count: 3)
         _ = playlistManager
         
         manager.switchToPlaylist()
@@ -269,8 +269,8 @@ struct PlaybackStateManagerTests {
     }
     
     @Test("currentTrack - 未设置索引")
-    func testCurrentTrackNil() throws {
-        let (manager, playlistManager, _, _) = try setupWithPlaylistTracks(count: 3)
+    func testCurrentTrackNil() async throws {
+        let (manager, playlistManager, _, _) = try await setupWithPlaylistTracks(count: 3)
         _ = playlistManager
         
         manager.switchToPlaylist()
@@ -281,8 +281,8 @@ struct PlaybackStateManagerTests {
     // MARK: - 索引管理测试
     
     @Test("设置当前索引")
-    func testSetCurrentIndex() throws {
-        let (manager, _, _, _) = try setup()
+    func testSetCurrentIndex() async throws {
+        let (manager, _, _, _) = try await setup()
         
         #expect(manager.currentTrackIndex == nil)
         
@@ -296,8 +296,8 @@ struct PlaybackStateManagerTests {
     // MARK: - 播放列表事件处理测试
     
     @Test("处理播放列表添加曲目")
-    func testHandlePlaylistTracksAdded() throws {
-        let (manager, playlistManager, dataService, _) = try setupWithPlaylistTracks(count: 2)
+    func testHandlePlaylistTracksAdded() async throws {
+        let (manager, playlistManager, dataService, _) = try await setupWithPlaylistTracks(count: 2)
         _ = playlistManager
         
         manager.switchToPlaylist()
@@ -312,7 +312,7 @@ struct PlaybackStateManagerTests {
         try dataService.save()
         
         // 重新加载 playlistManager
-        let newPlaylistManager = PlaylistManager(dataService: dataService)
+        let newPlaylistManager = await PlaylistManager(dataService: dataService)
         let newManager = PlaybackStateManager(
             playlistManager: newPlaylistManager,
             collectionManager: nil
@@ -326,8 +326,8 @@ struct PlaybackStateManagerTests {
     }
     
     @Test("移除选中曲目会清空选择，移除前后曲目只更新索引", arguments: [0, 1, 2])
-    func currentTrackFollowsPlaylistRemoval(at index: Int) throws {
-        let (manager, playlist, _, _) = try setupWithPlaylistTracks(count: 3)
+    func currentTrackFollowsPlaylistRemoval(at index: Int) async throws {
+        let (manager, playlist, _, _) = try await setupWithPlaylistTracks(count: 3)
         defer { withExtendedLifetime(playlist) {} }
         manager.switchToPlaylist(selecting: 1)
         let current = try #require(manager.currentTrack)
@@ -349,8 +349,8 @@ struct PlaybackStateManagerTests {
     }
 
     @Test("移动和移除播放列表中的共享曲目不影响专辑选曲")
-    func playlistChangesPreserveAlbumSelection() throws {
-        let (manager, playlist, _, _) = try setupWithPlaylistTracks(count: 3)
+    func playlistChangesPreserveAlbumSelection() async throws {
+        let (manager, playlist, _, _) = try await setupWithPlaylistTracks(count: 3)
         let album = Album(id: UUID(), name: "Shared tracks", folderURL: nil, tracks: playlist.tracks)
         manager.switchToAlbum(album, selecting: 1)
 
@@ -364,8 +364,8 @@ struct PlaybackStateManagerTests {
     }
 
     @Test("处理播放列表清空")
-    func testHandlePlaylistCleared() throws {
-        let (manager, playlistManager, _, _) = try setupWithPlaylistTracks(count: 3)
+    func testHandlePlaylistCleared() async throws {
+        let (manager, playlistManager, _, _) = try await setupWithPlaylistTracks(count: 3)
         _ = playlistManager
         
         manager.switchToPlaylist()
@@ -378,8 +378,8 @@ struct PlaybackStateManagerTests {
     }
     
     @Test("处理播放列表清空 - 非播放列表源")
-    func testHandlePlaylistClearedWrongSource() throws {
-        let (manager, _, dataService, _) = try setupWithPlaylistTracks(count: 3)
+    func testHandlePlaylistClearedWrongSource() async throws {
+        let (manager, _, dataService, _) = try await setupWithPlaylistTracks(count: 3)
         
         let (album, _) = createTestAlbum(name: "Album", trackCount: 2, dataService: dataService)
         manager.switchToAlbum(album)
@@ -396,7 +396,7 @@ struct PlaybackStateManagerTests {
 
     @Test("播放列表恢复缺失或空 ID 时清空旧选择", arguments: [false, true])
     func testRestorePlaylistMissingTrack(hasID: Bool) async throws {
-        let (_, playlist, dataService, _) = try setupWithPlaylistTracks(count: 2)
+        let (_, playlist, dataService, _) = try await setupWithPlaylistTracks(count: 2)
         let collection = CollectionManager(dataService: dataService)
         defer { withExtendedLifetime((playlist, collection)) {} }
         let store = makeSessionStore()
@@ -414,7 +414,7 @@ struct PlaybackStateManagerTests {
     }
     
     @Test("保存状态 - 播放列表源")
-    func testSaveStatePlaylist() throws {
+    func testSaveStatePlaylist() async throws {
         let dataService = try createTestDataService()
         let sessionStore = makeSessionStore()
 
@@ -424,7 +424,7 @@ struct PlaybackStateManagerTests {
         dataService.insert(track)
         try dataService.save()
 
-        let reloadedPlaylist = PlaylistManager(dataService: dataService)
+        let reloadedPlaylist = await PlaylistManager(dataService: dataService)
         let reloadedManager = PlaybackStateManager(
             playlistManager: reloadedPlaylist,
             collectionManager: nil,
@@ -442,9 +442,9 @@ struct PlaybackStateManagerTests {
     }
 
     @Test("保存状态 - 专辑源")
-    func testSaveStateAlbum() throws {
+    func testSaveStateAlbum() async throws {
         let dataService = try createTestDataService()
-        let playlistManager = PlaylistManager(dataService: dataService)
+        let playlistManager = await PlaylistManager(dataService: dataService)
         let collectionManager = CollectionManager(dataService: dataService)
         let sessionStore = makeSessionStore()
         let manager = PlaybackStateManager(
@@ -477,7 +477,7 @@ struct PlaybackStateManagerTests {
         }
         try dataService.save()
 
-        let playlistManager = PlaylistManager(dataService: dataService)
+        let playlistManager = await PlaylistManager(dataService: dataService)
         defer { withExtendedLifetime(playlistManager) {} }
         let sessionStore = makeSessionStore()
         let targetTrackID = playlistManager.tracks[2].id
@@ -505,7 +505,7 @@ struct PlaybackStateManagerTests {
     @Test("恢复状态 - SessionStore 无快照")
     func testRestoreStateNoSnapshot() async throws {
         let dataService = try createTestDataService()
-        let playlistManager = PlaylistManager(dataService: dataService)
+        let playlistManager = await PlaylistManager(dataService: dataService)
         let collectionManager = CollectionManager(dataService: dataService)
         let sessionStore = makeSessionStore()
         let manager = PlaybackStateManager(
@@ -522,7 +522,7 @@ struct PlaybackStateManagerTests {
     @Test("恢复状态 - 专辑不存在时回退播放列表")
     func testRestoreStateAlbumNotFoundFallback() async throws {
         let dataService = try createTestDataService()
-        let playlistManager = PlaylistManager(dataService: dataService)
+        let playlistManager = await PlaylistManager(dataService: dataService)
         let collectionManager = CollectionManager(dataService: dataService)
         let sessionStore = makeSessionStore()
         sessionStore.save(

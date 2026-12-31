@@ -20,7 +20,7 @@ struct PlaybackCoordinatorTests {
         let collectionManager = CollectionManager(dataService: dataService)
         let playerCore = MockAudioPlayerCore()
         let statistics = MockStatisticsManager()
-        let coordinator = makeTestPlaybackCoordinator(
+        let coordinator = await makeTestPlaybackCoordinator(
             collectionManager: collectionManager,
             dataService: dataService,
             statisticsManager: statistics,
@@ -48,7 +48,7 @@ struct PlaybackCoordinatorTests {
         let collectionManager = CollectionManager(dataService: dataService)
         let playerCore = MockAudioPlayerCore()
         let statistics = MockStatisticsManager()
-        let coordinator = makeTestPlaybackCoordinator(
+        let coordinator = await makeTestPlaybackCoordinator(
             collectionManager: collectionManager,
             dataService: dataService,
             statisticsManager: statistics,
@@ -75,7 +75,7 @@ struct PlaybackCoordinatorTests {
         let collectionManager = CollectionManager(dataService: dataService)
         let playerCore = MockAudioPlayerCore()
         let statistics = MockStatisticsManager()
-        let coordinator = makeTestPlaybackCoordinator(
+        let coordinator = await makeTestPlaybackCoordinator(
             collectionManager: collectionManager,
             dataService: dataService,
             statisticsManager: statistics,
@@ -101,7 +101,7 @@ struct PlaybackCoordinatorTests {
         let collectionManager = CollectionManager(dataService: dataService)
         let playerCore = MockAudioPlayerCore()
         let statistics = MockStatisticsManager()
-        let coordinator = makeTestPlaybackCoordinator(
+        let coordinator = await makeTestPlaybackCoordinator(
             collectionManager: collectionManager,
             dataService: dataService,
             statisticsManager: statistics,
@@ -137,7 +137,7 @@ struct PlaybackCoordinatorTests {
         let collectionManager = CollectionManager(dataService: dataService)
         let playerCore = MockAudioPlayerCore()
         let statistics = MockStatisticsManager()
-        let coordinator = makeTestPlaybackCoordinator(
+        let coordinator = await makeTestPlaybackCoordinator(
             collectionManager: collectionManager,
             dataService: dataService,
             statisticsManager: statistics,
@@ -193,7 +193,7 @@ struct PlaybackCoordinatorTests {
         let playerCore = MockAudioPlayerCore()
         playerCore.loadDelay = .milliseconds(200)
         let statistics = MockStatisticsManager()
-        let coordinator = makeTestPlaybackCoordinator(
+        let coordinator = await makeTestPlaybackCoordinator(
             collectionManager: collectionManager,
             dataService: dataService,
             statisticsManager: statistics,
@@ -228,7 +228,7 @@ struct PlaybackCoordinatorTests {
         let collectionManager = CollectionManager(dataService: dataService)
         let playerCore = MockAudioPlayerCore()
         let statistics = MockStatisticsManager()
-        let coordinator = makeTestPlaybackCoordinator(
+        let coordinator = await makeTestPlaybackCoordinator(
             collectionManager: collectionManager,
             dataService: dataService,
             statisticsManager: statistics,
@@ -266,7 +266,7 @@ struct PlaybackCoordinatorTests {
         let data = try createTestDataService()
         let core = MockAudioPlayerCore()
         let effects = RecordingPlaybackEffects()
-        let coordinator = makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
+        let coordinator = await makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
             dataService: data, playerCore: core, effects: effects)
         let track = makeTracks(count: 1)[0]
         coordinator.playAlbum(makeAlbum(with: [track]))
@@ -294,7 +294,7 @@ struct PlaybackCoordinatorTests {
         let cover = HeldPlaybackArtwork(holdingNext: url)
         let effects = RecordingPlaybackEffects()
         let collection = CollectionManager(dataService: data)
-        let coordinator = makeTestPlaybackCoordinator(collectionManager: collection,
+        let coordinator = await makeTestPlaybackCoordinator(collectionManager: collection,
             dataService: data, playerCore: core, defaults: defaults, effects: effects, artworkProvider: cover)
         defer { cover.release() }
         coordinator.playAlbum(album)
@@ -333,7 +333,7 @@ struct PlaybackCoordinatorTests {
         let collectionManager = CollectionManager(dataService: dataService)
         let playerCore = MockAudioPlayerCore()
         let statistics = MockStatisticsManager()
-        let coordinator = makeTestPlaybackCoordinator(
+        let coordinator = await makeTestPlaybackCoordinator(
             collectionManager: collectionManager,
             dataService: dataService,
             statisticsManager: statistics,
@@ -393,7 +393,7 @@ struct PlaybackCoordinatorTests {
         let core = MockAudioPlayerCore()
         core.automaticallyConfirmsSeek = false
         let statistics = MockStatisticsManager()
-        let coordinator = makeTestPlaybackCoordinator(collectionManager: collection, dataService: dataService,
+        let coordinator = await makeTestPlaybackCoordinator(collectionManager: collection, dataService: dataService,
                                                statisticsManager: statistics, playerCore: core)
         let track = AudioTrack(id: UUID(), url: URL(fileURLWithPath: "/tmp/confirmed.wav"), title: "Track",
                                artist: nil, albumTitle: nil, duration: 100, format: .unknown, bookmark: nil)
@@ -412,7 +412,7 @@ struct PlaybackCoordinatorTests {
 
     @Test("随机只使用实际来源，切换来源保留开关并清除历史")
     func shuffleSourceIsolation() async throws {
-        let (coordinator, core, _) = try playlistCoordinator(count: 4)
+        let (coordinator, core, _) = try await playlistCoordinator(count: 4)
         coordinator.toggleShuffle()
         coordinator.playPlaylistTrack(at: 1)
         #expect(await waitUntil { core.playCallCount == 1 })
@@ -431,7 +431,7 @@ struct PlaybackCoordinatorTests {
 
     @Test("连续切换随机和循环保留同一已提交后继，手动切歌立即执行新模式")
     func submittedSuccessorSurvivesModes() async throws {
-        let (coordinator, core, _) = try playlistCoordinator(count: 4)
+        let (coordinator, core, _) = try await playlistCoordinator(count: 4)
         let tracks = coordinator.playlistManager.tracks
         coordinator.playPlaylistTrack(at: 0)
         #expect(await waitUntil { core.playCallCount == 1 })
@@ -453,7 +453,7 @@ struct PlaybackCoordinatorTests {
 
     @Test("删除已提交后继恢复进度，删除当前曲目与清空使旧播放失效")
     func deletionStopsQueuedPlayback() async throws {
-        let (coordinator, core, _) = try playlistCoordinator(count: 3)
+        let (coordinator, core, _) = try await playlistCoordinator(count: 3)
         let tracks = coordinator.playlistManager.tracks
         coordinator.playPlaylistTrack(at: 0)
         #expect(await waitUntil { core.playCallCount == 1 })
@@ -484,7 +484,7 @@ struct PlaybackCoordinatorTests {
         _ = try LibraryStore(dataService: data).appendPlaylistTracks(tracks)
         let core = MockAudioPlayerCore()
         let statistics = MockStatisticsManager()
-        let coordinator = makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
+        let coordinator = await makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
             dataService: data, statisticsManager: statistics, playerCore: core)
         coordinator.playPlaylistTrack(at: 0)
         try #require(await waitUntil { core.playCallCount == 1 })
@@ -513,7 +513,7 @@ struct PlaybackCoordinatorTests {
         let core = MockAudioPlayerCore()
         let effects = RecordingPlaybackEffects()
         let cover = HeldPlaybackArtwork(holdingNext: tracks[0].url)
-        let coordinator = makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
+        let coordinator = await makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
             dataService: data, playerCore: core, effects: effects, artworkProvider: cover)
         defer { cover.release() }
         if playingAlbum { coordinator.playAlbum(makeAlbum(with: tracks)) }
@@ -552,7 +552,7 @@ struct PlaybackCoordinatorTests {
         let defaults = try #require(UserDefaults(suiteName: "ClearPausedAlbum.\(UUID())"))
         let core = MockAudioPlayerCore()
         let effects = RecordingPlaybackEffects()
-        let coordinator = makeTestPlaybackCoordinator(collectionManager: collection, dataService: data,
+        let coordinator = await makeTestPlaybackCoordinator(collectionManager: collection, dataService: data,
             playerCore: core, defaults: defaults, effects: effects)
         coordinator.playAlbum(album, startAt: 1)
         try #require(await waitUntil { coordinator.isPlaying })
@@ -569,7 +569,7 @@ struct PlaybackCoordinatorTests {
         try #require(await waitUntil { session.load()?.sourceKind == .playlist })
         #expect(session.load()?.albumID == nil && session.load()?.currentTrackID == nil)
         let reopenedCore = MockAudioPlayerCore()
-        let reopened = makeTestPlaybackCoordinator(collectionManager: CollectionManager(libraryStore: store),
+        let reopened = await makeTestPlaybackCoordinator(collectionManager: CollectionManager(libraryStore: store),
             dataService: data, playerCore: reopenedCore, defaults: defaults)
         #expect(await reopened.restoreState() == false)
         #expect(reopened.playbackStateManager.currentTrack == nil && !reopened.hasPlaybackSession)
@@ -599,7 +599,7 @@ struct PlaybackCoordinatorTests {
         let readOnly = try createSQLiteTestDataService(at: store, allowsSave: false)
         let core = MockAudioPlayerCore()
         let collection = CollectionManager(dataService: readOnly)
-        let coordinator = makeTestPlaybackCoordinator(collectionManager: collection, dataService: readOnly,
+        let coordinator = await makeTestPlaybackCoordinator(collectionManager: collection, dataService: readOnly,
             statisticsManager: MockStatisticsManager(), playerCore: core)
         coordinator.playPlaylistTrack(at: 0)
         try #require(await waitUntil { coordinator.isPlaying })
@@ -629,7 +629,7 @@ struct PlaybackCoordinatorTests {
 
     @Test("切歌等待时排序通过 ID 提交，连续下一首仅最后请求生效")
     func rapidNavigationAndReorder() async throws {
-        let (coordinator, core, _) = try playlistCoordinator(count: 4)
+        let (coordinator, core, _) = try await playlistCoordinator(count: 4)
         let tracks = coordinator.playlistManager.tracks
         coordinator.playPlaylistTrack(at: 0)
         #expect(await waitUntil { core.playCallCount == 1 })
@@ -648,7 +648,7 @@ struct PlaybackCoordinatorTests {
         let data = try createTestDataService()
         let defaults = try #require(UserDefaults(suiteName: "Me2TuneFirstPlayTests.\(UUID())"))
         let core = MockAudioPlayerCore()
-        let coordinator = makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
+        let coordinator = await makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
                                               dataService: data, statisticsManager: MockStatisticsManager(),
                                               playerCore: core, defaults: defaults)
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -689,7 +689,7 @@ struct PlaybackCoordinatorTests {
         let order = PlaybackOrderState(shuffle: { ids in
             previewAtEnd ? Array(ids.suffix(1)) + Array(ids.dropLast()) : Array(ids.reversed())
         })
-        let (coordinator, core, _) = try playlistCoordinator(count: 3, playbackOrder: order)
+        let (coordinator, core, _) = try await playlistCoordinator(count: 3, playbackOrder: order)
         let tracks = coordinator.playlistManager.tracks
         coordinator.playbackStateManager.handlePlaylistTracksAdded()
         try coordinator.moveTrackInPlaylist(from: 1, to: 0)
@@ -712,7 +712,7 @@ struct PlaybackCoordinatorTests {
 
     @Test("播放列表结束后重新播放从首曲开始")
     func playAfterPlaylistEndsStartsNewRound() async throws {
-        let (coordinator, core, _) = try playlistCoordinator(count: 3)
+        let (coordinator, core, _) = try await playlistCoordinator(count: 3)
         let tracks = coordinator.playlistManager.tracks
         coordinator.playPlaylistTrack(at: 2)
         try #require(await waitUntil { core.playCallCount == 1 })
@@ -726,7 +726,7 @@ struct PlaybackCoordinatorTests {
 
     @Test("只记住随机开关，首次播放加载曲目且不提前自动播放")
     func shufflePreferenceAndFirstPlay() async throws {
-        let (coordinator, core, defaults) = try playlistCoordinator(count: 3)
+        let (coordinator, core, defaults) = try await playlistCoordinator(count: 3)
         #expect(!coordinator.isShuffling)
         coordinator.toggleShuffle()
         #expect(defaults.bool(forKey: "shuffleEnabled"))
@@ -735,7 +735,7 @@ struct PlaybackCoordinatorTests {
         #expect(await waitUntil { core.playCallCount == 1 })
         #expect(core.loadTrackCallIDs.count == 1)
         let data = try createTestDataService()
-        let restored = makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
+        let restored = await makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
                                            dataService: data, statisticsManager: MockStatisticsManager(),
                                            playerCore: MockAudioPlayerCore(), defaults: defaults)
         #expect(restored.isShuffling)
@@ -744,7 +744,7 @@ struct PlaybackCoordinatorTests {
 
     @Test("恢复保持暂停且随机历史重新建立，加载期间明确播放不丢失", arguments: [false, true])
     func restoredSessionStartsFreshRound(playWhileRestoring: Bool) async throws {
-        let (original, core, defaults) = try playlistCoordinator(count: 3)
+        let (original, core, defaults) = try await playlistCoordinator(count: 3)
         original.toggleShuffle()
         original.playPlaylistTrack(at: 1)
         #expect(await waitUntil { core.playCallCount == 1 })
@@ -759,7 +759,7 @@ struct PlaybackCoordinatorTests {
         }
         try data.save()
         let restoredCore = MockAudioPlayerCore()
-        let restored = makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
+        let restored = await makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
                                            dataService: data, statisticsManager: MockStatisticsManager(),
                                            playerCore: restoredCore, defaults: defaults)
         if playWhileRestoring {
@@ -785,7 +785,7 @@ struct PlaybackCoordinatorTests {
 
     @Test("加载开始前后切换随机再连续下一首，按最后请求前进", arguments: [false, true])
     func modeSwitchDuringRapidNext(waitForLoad: Bool) async throws {
-        let (coordinator, core, _) = try playlistCoordinator(count: 4)
+        let (coordinator, core, _) = try await playlistCoordinator(count: 4)
         let tracks = coordinator.playlistManager.tracks
         coordinator.playPlaylistTrack(at: 0)
         #expect(await waitUntil { core.playCallCount == 1 })
@@ -809,7 +809,7 @@ struct PlaybackCoordinatorTests {
 
     @Test("切换来源加载前后重复按播放仍保留点选曲目", arguments: [false, true], [false, true])
     func playDuringSourceLoad(shuffling: Bool, toAlbum: Bool) async throws {
-        let (coordinator, core, _) = try playlistCoordinator(count: 4)
+        let (coordinator, core, _) = try await playlistCoordinator(count: 4)
         let album = makeAlbum(with: makeTracks(count: 4))
         if shuffling { coordinator.toggleShuffle() }
         if toAlbum { coordinator.playPlaylistTrack(at: 0) }
@@ -835,7 +835,7 @@ struct PlaybackCoordinatorTests {
 
     @Test("回退加载期间删除更早历史，确认后仍能沿原路径前进")
     func deleteHistoryDuringPendingBack() async throws {
-        let (coordinator, core, _) = try playlistCoordinator(count: 4)
+        let (coordinator, core, _) = try await playlistCoordinator(count: 4)
         let tracks = coordinator.playlistManager.tracks
         coordinator.toggleShuffle()
         coordinator.playPlaylistTrack(at: 0)
@@ -862,7 +862,7 @@ struct PlaybackCoordinatorTests {
 
     @Test("模式切换与连续回退、前进交叉时，只有最后请求落地", arguments: [false, true], [false, true])
     func crossedModeNavigation(waitForLoad: Bool, reverseDirection: Bool) async throws {
-        let (coordinator, core, _) = try playlistCoordinator(count: 6)
+        let (coordinator, core, _) = try await playlistCoordinator(count: 6)
         let tracks = coordinator.playlistManager.tracks
         coordinator.playPlaylistTrack(at: 0)
         #expect(await waitUntil { core.playCallCount == 1 })
@@ -902,7 +902,7 @@ struct PlaybackCoordinatorTests {
 
     @Test("连续前进跨过历史末尾后不返回旧路径，过期加载不提交", arguments: [false, true])
     func rapidNextBeyondHistory(waitForLoad: Bool) async throws {
-        let (coordinator, core, _) = try playlistCoordinator(count: 8)
+        let (coordinator, core, _) = try await playlistCoordinator(count: 8)
         let tracks = coordinator.playlistManager.tracks
         coordinator.toggleShuffle()
         coordinator.playPlaylistTrack(at: 0)
@@ -944,7 +944,7 @@ struct PlaybackCoordinatorTests {
 
     @Test("歌词定位保留暂停状态，确认后才更新进度，同句重播也通知")
     func lyricSeekConfirmation() async throws {
-        let (coordinator, core, _) = try playlistCoordinator(count: 2)
+        let (coordinator, core, _) = try await playlistCoordinator(count: 2)
         coordinator.playPlaylistTrack(at: 0)
         try #require(await waitUntil { coordinator.isPlaying })
         let track = try #require(coordinator.playbackStateManager.currentTrack)
@@ -968,7 +968,7 @@ struct PlaybackCoordinatorTests {
 
     @Test("歌词定位拒绝过期曲目、版本、无效时间及不可定位状态")
     func lyricSeekValidation() async throws {
-        let (coordinator, core, _) = try playlistCoordinator(count: 2)
+        let (coordinator, core, _) = try await playlistCoordinator(count: 2)
         #expect(!coordinator.canSeek)
         coordinator.playPlaylistTrack(at: 0)
         try #require(await waitUntil { coordinator.isPlaying })
@@ -995,8 +995,8 @@ struct PlaybackCoordinatorTests {
     }
 
     @Test("无效播放列表索引不改变当前来源或加载状态", arguments: [0, 2])
-    func invalidPlaylistIndices(count: Int) throws {
-        let (coordinator, core, _) = try playlistCoordinator(count: count)
+    func invalidPlaylistIndices(count: Int) async throws {
+        let (coordinator, core, _) = try await playlistCoordinator(count: count)
         let album = makeAlbum(with: makeTracks(count: 1))
         coordinator.playbackStateManager.switchToAlbum(album, selecting: 0)
         for index in [-1, count] {
@@ -1010,7 +1010,7 @@ struct PlaybackCoordinatorTests {
         #expect(core.prepareCallCount == 0)
     }
 
-    private func playlistCoordinator(count: Int, playbackOrder: PlaybackOrderState? = nil) throws -> (PlaybackCoordinator, MockAudioPlayerCore, UserDefaults) {
+    private func playlistCoordinator(count: Int, playbackOrder: PlaybackOrderState? = nil) async throws -> (PlaybackCoordinator, MockAudioPlayerCore, UserDefaults) {
         let data = try createTestDataService()
         for (index, track) in makeTracks(count: count).enumerated() {
             let stored = SDTrack(from: track)
@@ -1021,7 +1021,7 @@ struct PlaybackCoordinatorTests {
         try data.save()
         let defaults = try #require(UserDefaults(suiteName: "Me2TuneShuffleTests.\(UUID())"))
         let core = MockAudioPlayerCore()
-        let coordinator = makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
+        let coordinator = await makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
                                               dataService: data, statisticsManager: MockStatisticsManager(),
                                               playerCore: core, defaults: defaults,
                                               playbackOrder: playbackOrder ?? PlaybackOrderState())
@@ -1031,7 +1031,7 @@ struct PlaybackCoordinatorTests {
 
     @Test("Tag saving blocks paused, playing and preloaded sessions; manual play starts original track at zero", arguments: [false, true])
     func tagSavePlaybackGate(paused: Bool) async throws {
-        let (coordinator, core, _) = try playlistCoordinator(count: 3)
+        let (coordinator, core, _) = try await playlistCoordinator(count: 3)
         let tracks = coordinator.playlistManager.tracks
         coordinator.playPlaylistTrack(at: 1)
         #expect(await waitUntil { coordinator.isPlaying })
@@ -1069,7 +1069,7 @@ struct PlaybackCoordinatorTests {
 
     @Test("Tag saving invalidates a suspended load and explicit selection replaces restart target")
     func tagSaveSuspendedLoad() async throws {
-        let (coordinator, core, _) = try playlistCoordinator(count: 3)
+        let (coordinator, core, _) = try await playlistCoordinator(count: 3)
         let tracks = coordinator.playlistManager.tracks
         core.heldLoadIDs = [tracks[1].id]
         coordinator.playPlaylistTrack(at: 1)
@@ -1089,7 +1089,7 @@ struct PlaybackCoordinatorTests {
 
     @Test("Saving another song preserves playback, position, preloading and automatic transitions", arguments: [false, true])
     func tagSaveOtherSong(paused: Bool) async throws {
-        let (coordinator, core, _) = try playlistCoordinator(count: 3)
+        let (coordinator, core, _) = try await playlistCoordinator(count: 3)
         let tracks = coordinator.playlistManager.tracks
         coordinator.playPlaylistTrack(at: 0)
         #expect(await waitUntil { coordinator.isPlaying })
@@ -1122,7 +1122,7 @@ struct PlaybackCoordinatorTests {
 
     @Test("Saving another song does not cancel a suspended load")
     func tagSaveOtherSongWhileLoading() async throws {
-        let (coordinator, core, _) = try playlistCoordinator(count: 2)
+        let (coordinator, core, _) = try await playlistCoordinator(count: 2)
         let tracks = coordinator.playlistManager.tracks
         core.heldLoadIDs = [tracks[0].id]
         coordinator.playPlaylistTrack(at: 0)
@@ -1132,6 +1132,118 @@ struct PlaybackCoordinatorTests {
         #expect(await waitUntil { coordinator.isPlaying })
         #expect(core.loadTrackCallIDs == [tracks[0].id])
         coordinator.endTagSave()
+    }
+
+    @Test("读取慢列表时保存会话并响应播放、暂停和切换专辑", arguments: ["play", "pause", "album"])
+    func commandsDuringPlaylistRead(_ action: String) async throws {
+        let data = try createTestDataService()
+        let tracks = makeTracks(count: 2)
+        let gate = SuspensionGate()
+        let playlist = PlaylistManager(libraryStore: LibraryStore(dataService: data), readPlaylist: {
+            await gate.suspend()
+            return PlaylistSnapshot(tracks: tracks, needsOrderRepair: false)
+        })
+        let core = MockAudioPlayerCore()
+        let defaults = UserDefaults(suiteName: "Startup.\(UUID())")!
+        let session = PlaybackSessionStore(defaults: defaults)
+        defer { session.clear() }
+        session.save(.init(sourceKind: .playlist, currentTrackID: tracks[1].id, volume: 0.3))
+        let coordinator = PlaybackCoordinator(
+            collectionManager: CollectionManager(dataService: data), playlistManager: playlist,
+            statisticsManager: MockStatisticsManager(), playerCore: core, defaults: defaults,
+            effects: RecordingPlaybackEffects(), artworkProvider: TestPlaybackArtwork()
+        )
+        let vm = PlayerViewModel(coordinator: coordinator)
+        await gate.waitUntilStarted()
+        #expect(vm.isRestoring && !vm.isPlaylistLoaded)
+        #expect(vm.volume == 0.3)
+        vm.volume = 0.5
+        vm.play()
+        if action == "pause" { vm.pause() }
+        vm.saveState()
+        #expect(session.load()?.currentTrackID == tracks[1].id)
+        #expect(core.loadTrackCallIDs.isEmpty)
+        if action == "album" {
+            vm.playAlbum(makeAlbum(with: [tracks[0]]))
+            #expect(!vm.isRestoring && !vm.isPlaylistLoaded)
+        }
+        gate.finish()
+        try #require(await waitUntil { vm.isPlaylistLoaded && !core.loadTrackCallIDs.isEmpty })
+        let selected = action == "album" ? tracks[0] : tracks[1]
+        #expect(core.loadTrackCallIDs == [selected.id])
+        #expect(vm.currentTrack?.id == selected.id)
+        #expect(vm.volume == 0.5)
+        #expect(core.playCallCount == (action == "pause" ? 0 : 1))
+    }
+
+    @Test("Finder 打开文件时，后续点播专辑只取消自动播放，保留导入", arguments: [false, true])
+    func openFilesWhileSelectingAlbum(selectAlbum: Bool) async throws {
+        let data = try createTestDataService()
+        let gate = SuspensionGate()
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mp3")
+        try Data().write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let imported = SDTrack.makeSample(urlString: file.absoluteString).toAudioTrack()
+        let playlist = PlaylistManager(libraryStore: LibraryStore(dataService: data), metadataLoader: { _ in
+            await gate.suspend()
+            return [imported]
+        })
+        let core = MockAudioPlayerCore()
+        let vm = PlayerViewModel(coordinator: PlaybackCoordinator(
+            collectionManager: CollectionManager(dataService: data), playlistManager: playlist,
+            statisticsManager: MockStatisticsManager(), playerCore: core,
+            defaults: UserDefaults(suiteName: "Open.\(UUID())")!,
+            effects: RecordingPlaybackEffects(), artworkProvider: TestPlaybackArtwork()
+        ))
+        let opening = Task { await vm.openFiles([file]) }
+        await gate.waitUntilStarted()
+        let album = makeAlbum(with: makeTracks(count: 1))
+        if selectAlbum { vm.playAlbum(album) }
+        gate.finish()
+        let result = await opening.value
+        #expect(result.newTracksCount == 1)
+        try #require(await waitUntil { core.playCallCount == 1 })
+        #expect(core.loadTrackCallIDs == [selectAlbum ? album.tracks[0].id : imported.id])
+        #expect(playlist.tracks.first?.id == imported.id)
+    }
+
+    @Test("首读失败不写入空列表，重试后按最新音量恢复原选择")
+    func retryFailedPlaylistRead() async throws {
+        let data = try createTestDataService()
+        let store = LibraryStore(dataService: data)
+        let tracks = try store.appendPlaylistTracks(makeTracks(count: 2))
+        var reads = 0
+        let playlist = PlaylistManager(libraryStore: store, readPlaylist: {
+            reads += 1
+            if reads == 1 { throw CocoaError(.fileReadUnknown) }
+            return try await store.playlist()
+        })
+        let core = MockAudioPlayerCore()
+        let defaults = UserDefaults(suiteName: "Retry.\(UUID())")!
+        let session = PlaybackSessionStore(defaults: defaults)
+        defer { session.clear() }
+        session.save(.init(sourceKind: .playlist, currentTrackID: tracks[1].id, volume: 0.3))
+        let coordinator = PlaybackCoordinator(
+            collectionManager: CollectionManager(dataService: data), playlistManager: playlist,
+            statisticsManager: MockStatisticsManager(), playerCore: core, defaults: defaults,
+            effects: RecordingPlaybackEffects(), artworkProvider: TestPlaybackArtwork()
+        )
+        let vm = PlayerViewModel(coordinator: coordinator)
+        try #require(await waitUntil { !vm.isRestoring })
+        #expect(!vm.isPlaylistLoaded && playlist.loadError != nil)
+        let result = await vm.addTracksToPlaylist(urls: [tracks[0].url])
+        #expect(result.failure != nil)
+        try vm.clearPlaylist()
+        vm.volume = 0.6
+        vm.saveState()
+        #expect(session.load()?.currentTrackID == tracks[1].id)
+        #expect(core.loadTrackCallIDs.isEmpty)
+        await vm.retryPlaylistLoad()
+        #expect(vm.isPlaylistLoaded && playlist.loadError == nil)
+        #expect(playlist.tracks.map(\.id) == tracks.map(\.id))
+        #expect(vm.volume == 0.6)
+        #expect(core.loadTrackCallIDs == [tracks[1].id])
+        #expect(core.playCallCount == 0)
     }
 
     private func makeTracks(count: Int) -> [AudioTrack] {

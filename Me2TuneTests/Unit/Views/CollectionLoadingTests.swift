@@ -15,7 +15,7 @@ struct CollectionLoadingTests {
             return albums
         }
         manager.populateWithSingleAlbum(albums[1])
-        let coordinator = makeTestPlaybackCoordinator(collectionManager: manager, dataService: data)
+        let coordinator = await makeTestPlaybackCoordinator(collectionManager: manager, dataService: data)
         let player = PlayerViewModel(coordinator: coordinator)
         let host = NSHostingView(rootView: ContentSectionView(
             selectedTab: .constant(.collections), isPlaylistCollapsed: .constant(false), selectedAlbumId: .constant(nil),

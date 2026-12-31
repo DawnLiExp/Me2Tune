@@ -40,7 +40,7 @@ struct TagEditorModelTests {
         record.isInPlaylist = true; record.playlistOrder = 7
         data.insert(record); try data.save()
         let manager = CollectionManager(dataService: data)
-        let coordinator = makeTestPlaybackCoordinator(collectionManager: manager, dataService: data, playerCore: core)
+        let coordinator = await makeTestPlaybackCoordinator(collectionManager: manager, dataService: data, playerCore: core)
         let player = PlayerViewModel(coordinator: coordinator)
         while player.restorationPhase != .completed { await Task.yield() }
         let service = TrackTagService(recoveryURL: dir.appendingPathComponent("recovery.json"), beforeStage: stage ?? { _ in })

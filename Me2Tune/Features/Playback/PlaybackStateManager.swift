@@ -188,8 +188,10 @@ final class PlaybackStateManager {
         lastSavedSnapshot = snapshot
         switch snapshot.sourceKind {
         case .playlist:
-            let index = snapshot.currentTrackID.flatMap { playlistManager?.index(ofID: $0) }
-            switchToPlaylist(selecting: index)
+            switchToPlaylist()
+            // Preserve the saved ID across a slow or failed read, including a quit before it finishes.
+            currentTrackID = snapshot.currentTrackID
+            if playlistManager?.isLoaded == true, currentTrack == nil { currentTrackID = nil }
         case .album:
             if let albumID = snapshot.albumID, let trackID = snapshot.currentTrackID,
                let album = await collectionManager?.loadSingleAlbum(id: albumID),

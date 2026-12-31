@@ -340,7 +340,8 @@ struct TabSwitcherView: View {
     let data = DataService.shared
     let libraryStore = LibraryStore(dataService: data)
     let collectionManager = CollectionManager(libraryStore: libraryStore)
-    let coordinator = PlaybackCoordinator(collectionManager: collectionManager, libraryStore: libraryStore,
+    let playlist = PlaylistManager(libraryStore: libraryStore)
+    let coordinator = PlaybackCoordinator(collectionManager: collectionManager, playlistManager: playlist,
                                           statisticsManager: StatisticsManager(dataService: data))
     let playerViewModel = PlayerViewModel(coordinator: coordinator)
 

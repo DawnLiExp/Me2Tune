@@ -151,14 +151,6 @@ final class DataService: DataServiceProtocol {
 
     // MARK: - Library Queries
 
-    func fetchPlaylistTracks() throws(AppError) -> [SDTrack] {
-        let descriptor = FetchDescriptor<SDTrack>(
-            predicate: #Predicate { $0.isInPlaylist == true },
-            sortBy: [SortDescriptor(\.playlistOrder), SortDescriptor(\.stableId)]
-        )
-        return try fetch(descriptor)
-    }
-
     func fetchAlbums() throws(AppError) -> [SDAlbum] {
         try fetch(LibrarySnapshotReader.orderedAlbums)
     }

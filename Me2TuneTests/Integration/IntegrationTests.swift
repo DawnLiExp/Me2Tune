@@ -15,18 +15,19 @@ import Testing
 struct DataServicesIntegrationTests {
     
     @Test("PlaylistManager + DataService 集成")
-    func testPlaylistManagerIntegration() throws {
+    func testPlaylistManagerIntegration() async throws {
         let dataService = try createTestDataService()
         let track = SDTrack.makeSample(title: "Integration Test")
         dataService.insert(track)
         try dataService.save()
-        #expect(PlaylistManager(dataService: dataService).isEmpty)
+        let initial = await PlaylistManager(dataService: dataService)
+        #expect(initial.isEmpty)
 
         track.isInPlaylist = true
         track.playlistOrder = 0
         try dataService.save()
 
-        let playlist = PlaylistManager(dataService: dataService)
+        let playlist = await PlaylistManager(dataService: dataService)
         #expect(playlist.tracks.map(\.title) == ["Integration Test"])
     }
     
@@ -63,7 +64,7 @@ struct DataServicesIntegrationTests {
         await statsManager.incrementTodayPlayCount()
         
         // Assert - 验证两者都能访问同一数据库
-        let playlist = PlaylistManager(dataService: dataService)
+        let playlist = await PlaylistManager(dataService: dataService)
         let stats = await statsManager.fetchRecentStatistics(days: 1)
         
         #expect(playlist.tracks.map(\.id) == [track.stableId])

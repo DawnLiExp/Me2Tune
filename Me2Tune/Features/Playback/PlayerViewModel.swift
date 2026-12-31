@@ -32,12 +32,12 @@ final class PlayerViewModel {
         restorationPhase == .restoring
     }
 
-    /// 向后兼容：恢复中时为 false，其余情况为 true
     var isPlaylistLoaded: Bool {
-        restorationPhase != .restoring
+        playlistManager.isLoaded && !isRestoring
     }
 
     private let coordinator: PlaybackCoordinator
+    @ObservationIgnored private var pendingFileOpen: UUID?
 
     // ⚠️ 双向绑定：ScrollView 会将顶部可见 item 的 ID 写回此字段。
     // 移动歌曲后如不清除，SwiftUI 会自动滚回锚点曲目，导致新第 1 首不可见。
@@ -150,10 +150,12 @@ final class PlayerViewModel {
     }
 
     func play() {
+        pendingFileOpen = nil
         coordinator.play()
     }
 
     func pause() {
+        pendingFileOpen = nil
         coordinator.pause()
     }
 
@@ -166,10 +168,12 @@ final class PlayerViewModel {
     }
 
     func previous() {
+        pendingFileOpen = nil
         coordinator.previous()
     }
 
     func next() {
+        pendingFileOpen = nil
         coordinator.next()
     }
 
@@ -189,11 +193,26 @@ final class PlayerViewModel {
 
     @discardableResult
     func addTracksToPlaylist(urls: [URL]) async -> AddTracksResult {
-        let result = await coordinator.addTracksToPlaylist(urls: urls)
-        if result.failure == nil, restorationPhase == .restoring {
-            restorationPhase = .completed
+        await coordinator.addTracksToPlaylist(urls: urls)
+    }
+
+    /// A newer selection supersedes Finder autoplay, while the files still finish importing.
+    func openFiles(_ urls: [URL]) async -> AddTracksResult {
+        let request = UUID()
+        pendingFileOpen = request
+        let result = await addTracksToPlaylist(urls: urls)
+        guard pendingFileOpen == request else { return result }
+        pendingFileOpen = nil
+        if result.failure == nil,
+           let index = urls.first.flatMap({ result.existingTrackIndices[$0] }) ?? result.firstNewTrackIndex {
+            playPlaylistTrack(at: index)
         }
         return result
+    }
+
+    func retryPlaylistLoad() async {
+        guard playlistManager.loadError != nil else { return }
+        await coordinator.loadPlaylist()
     }
 
     func removeTrackFromPlaylist(at index: Int) throws(AppError) {
@@ -213,11 +232,15 @@ final class PlayerViewModel {
     }
 
     func playPlaylistTrack(at index: Int) {
+        pendingFileOpen = nil
         coordinator.playPlaylistTrack(at: index)
+        if currentTrack != nil { restorationPhase = .completed }
     }
 
     func playAlbum(_ album: Album, startAt index: Int = 0) {
+        pendingFileOpen = nil
         coordinator.playAlbum(album, startAt: index)
+        if currentTrack != nil { restorationPhase = .completed }
     }
 
     func isTrackFailed(_ trackID: UUID) -> Bool {

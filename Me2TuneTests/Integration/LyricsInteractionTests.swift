@@ -116,7 +116,7 @@ private final class LyricsInteractionFixture {
                               albumTitle: nil, duration: 300, format: .unknown, bookmark: nil)
         let data = try createTestDataService()
         let core = LyricsInteractionCore()
-        let coordinator = makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
+        let coordinator = await makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
             dataService: data, playerCore: core)
         let viewModel = PlayerViewModel(coordinator: coordinator)
         let state = LyricsWindowState()

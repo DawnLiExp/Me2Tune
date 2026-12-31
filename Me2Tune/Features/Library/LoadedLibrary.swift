@@ -2,14 +2,14 @@ import Foundation
 
 nonisolated struct LoadedLibrary: Sendable {
     private let albums: [Album]
-    private let playlist: [PlaylistEntry]
+    private let playlist: [AudioTrack]
 
     @MainActor
     init?(collection: CollectionManager, playlist: PlaylistManager) {
         // Playback restoration can populate one album before the full collection is ready.
-        guard collection.isLoaded, let entries = playlist.loadedEntries else { return nil }
+        guard collection.isLoaded, playlist.isLoaded else { return nil }
         albums = collection.albums
-        self.playlist = entries
+        self.playlist = playlist.tracks
     }
 
     func artistCount(matchingTracks totalTracks: Int, albums totalAlbums: Int) throws -> Int? {
@@ -26,8 +26,8 @@ nonisolated struct LoadedLibrary: Sendable {
             return true
         }
 
-        for entry in playlist {
-            guard try include(entry.track) else { return nil }
+        for track in playlist {
+            guard try include(track) else { return nil }
         }
         for album in albums {
             for track in album.tracks {

@@ -50,13 +50,13 @@ struct Me2TuneApp: App {
         statisticsManager = StatisticsManager(dataService: data)
         _isMigrationFailed = State(wrappedValue: data.isMigrationFailed)
 
-        // ✅ 单一初始化路径：CollectionManager -> PlaybackCoordinator -> PlayerViewModel
         let libraryStore = LibraryStore(dataService: data)
         let manager = CollectionManager(libraryStore: libraryStore)
+        let playlist = PlaylistManager(libraryStore: libraryStore)
         _collectionManager = State(wrappedValue: manager)
 
         let artworkProvider = ArtworkCacheService.shared
-        let coordinator = PlaybackCoordinator(collectionManager: manager, libraryStore: libraryStore,
+        let coordinator = PlaybackCoordinator(collectionManager: manager, playlistManager: playlist,
                                               statisticsManager: statisticsManager, artworkProvider: artworkProvider)
         tagMetadataSynchronizer = TagMetadataSynchronizer(store: libraryStore, collectionManager: manager,
                                                           playback: coordinator, artworkProvider: artworkProvider, lyricsCache: .shared)

@@ -23,9 +23,9 @@ struct PlaybackLoadControllerTests {
         playerCore: MockLoadPlayerCore,
         repeatMode: RepeatMode = .off,
         onPause: @escaping @MainActor () -> Void = {}
-    ) throws -> (controller: PlaybackLoadController, stateManager: PlaybackStateManager, registry: FailedTrackRegistry, requestedTracks: RequestedTrackRecorder) {
+    ) async throws -> (controller: PlaybackLoadController, stateManager: PlaybackStateManager, registry: FailedTrackRegistry, requestedTracks: RequestedTrackRecorder) {
         let dataService = try createTestDataService()
-        let playlistManager = PlaylistManager(dataService: dataService)
+        let playlistManager = await PlaylistManager(dataService: dataService)
         let collectionManager = CollectionManager(dataService: dataService)
         let stateManager = PlaybackStateManager(
             playlistManager: playlistManager,
@@ -64,7 +64,7 @@ struct PlaybackLoadControllerTests {
     func testLoadAndPlaySuccessSetsIndexAndPlays() async throws {
         let tracks = makeTracks(count: 3)
         let playerCore = MockLoadPlayerCore()
-        let (controller, stateManager, _, _) = try makeController(
+        let (controller, stateManager, _, _) = try await makeController(
             tracks: tracks,
             playerCore: playerCore
         )
@@ -83,7 +83,7 @@ struct PlaybackLoadControllerTests {
     func testLoadAndPlayReportsRequestedTrack() async throws {
         let tracks = makeTracks(count: 2)
         let playerCore = MockLoadPlayerCore()
-        let (controller, _, _, requestedTracks) = try makeController(
+        let (controller, _, _, requestedTracks) = try await makeController(
             tracks: tracks,
             playerCore: playerCore
         )
@@ -100,7 +100,7 @@ struct PlaybackLoadControllerTests {
         playerCore.loadResults[tracks[0].id] = false
         playerCore.loadResults[tracks[1].id] = true
 
-        let (controller, _, registry, requestedTracks) = try makeController(
+        let (controller, _, registry, requestedTracks) = try await makeController(
             tracks: tracks,
             playerCore: playerCore
         )
@@ -126,7 +126,7 @@ struct PlaybackLoadControllerTests {
         }
 
         var pauseCallCount = 0
-        let (controller, _, _, _) = try makeController(
+        let (controller, _, _, _) = try await makeController(
             tracks: tracks,
             playerCore: playerCore,
             onPause: { pauseCallCount += 1 }
@@ -149,7 +149,7 @@ struct PlaybackLoadControllerTests {
         playerCore.loadResults[tracks[0].id] = false
 
         var pauseCallCount = 0
-        let (controller, _, _, _) = try makeController(
+        let (controller, _, _, _) = try await makeController(
             tracks: tracks,
             playerCore: playerCore,
             repeatMode: .one,
@@ -170,7 +170,7 @@ struct PlaybackLoadControllerTests {
     func testHandleEndOfTrackSkipsWhenGaplessAlreadyHandled() async throws {
         let tracks = makeTracks(count: 3)
         let playerCore = MockLoadPlayerCore()
-        let (controller, stateManager, _, _) = try makeController(
+        let (controller, stateManager, _, _) = try await makeController(
             tracks: tracks,
             playerCore: playerCore
         )
@@ -199,7 +199,7 @@ struct PlaybackLoadControllerTests {
         let core = MockLoadPlayerCore()
         core.loadDelays[tracks[0].id] = .milliseconds(150)
         core.loadResults[tracks[0].id] = false
-        let (controller, state, registry, _) = try makeController(tracks: tracks, playerCore: core)
+        let (controller, state, registry, _) = try await makeController(tracks: tracks, playerCore: core)
         controller.start(controller.order.select(tracks[0].id), automatic: true)
         #expect(await waitUntil { core.loadTrackCallIDs.count == 1 })
         controller.start(controller.order.select(tracks[1].id), automatic: true)
@@ -215,7 +215,7 @@ struct PlaybackLoadControllerTests {
         let tracks = makeTracks(count: 3)
         let core = MockLoadPlayerCore()
         core.enqueueResults[tracks[1].id] = false
-        let (controller, _, registry, _) = try makeController(tracks: tracks, playerCore: core)
+        let (controller, _, registry, _) = try await makeController(tracks: tracks, playerCore: core)
         controller.enqueueNextTrack(after: tracks[0])
         #expect(await waitUntil { core.enqueueTrackCallIDs.count == 2 })
         #expect(core.enqueueTrackCallIDs == [tracks[1].id, tracks[2].id])
@@ -226,7 +226,7 @@ struct PlaybackLoadControllerTests {
     func asynchronousPreloadFailure() async throws {
         let tracks = makeTracks(count: 3)
         let core = MockLoadPlayerCore()
-        let (controller, _, registry, _) = try makeController(tracks: tracks, playerCore: core)
+        let (controller, _, registry, _) = try await makeController(tracks: tracks, playerCore: core)
         controller.start(controller.order.select(tracks[0].id), automatic: true)
         #expect(await waitUntil { core.playCallCount == 1 })
         controller.enqueueNextTrack(after: tracks[0])
@@ -244,7 +244,7 @@ struct PlaybackLoadControllerTests {
     func restoredDecoderFailurePreservesPlaybackIntent(requestPlay: Bool) async throws {
         let tracks = makeTracks(count: 2)
         let core = MockLoadPlayerCore()
-        let (controller, state, _, _) = try makeController(tracks: tracks, playerCore: core)
+        let (controller, state, _, _) = try await makeController(tracks: tracks, playerCore: core)
         try #require(await controller.restore(tracks[0]))
         if requestPlay { controller.setPlaybackIntent(true) }
 
@@ -259,7 +259,7 @@ struct PlaybackLoadControllerTests {
         let tracks = makeTracks(count: 2)
         let core = MockLoadPlayerCore()
         core.loadDelays[tracks[0].id] = .milliseconds(150)
-        let (controller, state, registry, _) = try makeController(tracks: tracks, playerCore: core)
+        let (controller, state, registry, _) = try await makeController(tracks: tracks, playerCore: core)
         controller.start(controller.order.select(tracks[0].id), automatic: true)
         #expect(await waitUntil { core.loadTrackCallIDs.count == 1 })
         controller.handleDecodingFailure(for: tracks[0], isCurrent: true)

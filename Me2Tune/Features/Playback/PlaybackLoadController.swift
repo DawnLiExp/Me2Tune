@@ -26,7 +26,7 @@ final class PlaybackLoadController {
     private var endWhileEnqueuing = false
     private var decodedCurrent = false
     private var loadingAutomatic = true
-    private var wantsPlayback = true
+    private(set) var wantsPlayback = false
 
     init(
         playerCore: any AudioPlayerCoreProtocol,
@@ -130,7 +130,6 @@ final class PlaybackLoadController {
 
     func restore(_ track: AudioTrack) async -> Bool {
         invalidate()
-        wantsPlayback = false
         let request = generation
         pendingStart = order.select(track.id)
         preparingID = track.id

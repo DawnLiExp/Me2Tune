@@ -23,7 +23,6 @@ protocol DataServiceProtocol {
     
     // MARK: - Library Queries
 
-    func fetchPlaylistTracks() throws(AppError) -> [SDTrack]
     func fetchAlbums() throws(AppError) -> [SDAlbum]
     func findAlbum(byStableId id: UUID) -> SDAlbum?
 }

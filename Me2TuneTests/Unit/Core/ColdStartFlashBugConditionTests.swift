@@ -15,7 +15,7 @@ struct ColdStartFlashBugConditionTests {
     // MARK: - Helpers
 
     /// 创建带有 playlist 曲目的测试环境，并在 sessionStore 中保存快照
-    private func setupWithSavedSession() throws -> (
+    private func setupWithSavedSession() async throws -> (
         PlaybackCoordinator,
         PlaybackSessionStore,
         UUID  // savedTrackID
@@ -38,7 +38,7 @@ struct ColdStartFlashBugConditionTests {
 
         let defaults = try #require(UserDefaults(suiteName: "ColdStartFlashTest.\(UUID())"))
         let sessionStore = PlaybackSessionStore(defaults: defaults)
-        let playlistManager = PlaylistManager(dataService: dataService)
+        let playlistManager = await PlaylistManager(dataService: dataService)
 
         // 模拟上次退出前正在播放第 2 首（index=1）
         let savedTrackID = playlistManager.tracks[1].id
@@ -53,7 +53,7 @@ struct ColdStartFlashBugConditionTests {
 
         let collectionManager = CollectionManager(dataService: dataService)
         let playerCore = StubAudioPlayerCore()
-        let coordinator = makeTestPlaybackCoordinator(
+        let coordinator = await makeTestPlaybackCoordinator(
             collectionManager: collectionManager,
             dataService: dataService,
             statisticsManager: StubStatisticsManager(),
@@ -64,8 +64,8 @@ struct ColdStartFlashBugConditionTests {
     }
 
     @Test("有快照时首帧状态：currentTrack == nil 且 isPlaylistLoaded == false")
-    func testFirstFrameStateWithSavedSnapshot() throws {
-        let (coordinator, sessionStore, savedTrackID) = try setupWithSavedSession()
+    func testFirstFrameStateWithSavedSnapshot() async throws {
+        let (coordinator, sessionStore, savedTrackID) = try await setupWithSavedSession()
         let vm = PlayerViewModel(coordinator: coordinator)
 
         // === 首帧状态断言 ===
@@ -80,8 +80,8 @@ struct ColdStartFlashBugConditionTests {
     }
 
     @Test("有快照时，首帧进入恢复状态并隐藏空曲目提示")
-    func testSavedSessionStartsInRestoringState() throws {
-        let (coordinator, _, _) = try setupWithSavedSession()
+    func testSavedSessionStartsInRestoringState() async throws {
+        let (coordinator, _, _) = try await setupWithSavedSession()
         let vm = PlayerViewModel(coordinator: coordinator)
 
         #expect(vm.currentTrack == nil)

@@ -48,8 +48,17 @@ func createTestStatisticsManager() throws -> StatisticsManager {
 }
 
 extension PlaylistManager {
-    convenience init(dataService: any DataServiceProtocol) {
+    convenience init(dataService: any DataServiceProtocol) async {
         self.init(libraryStore: LibraryStore(dataService: dataService))
+        await ensureLoaded()
+        #expect(isLoaded)
+        #expect(loadError == nil)
+    }
+}
+
+extension DataService {
+    func fetchPlaylistTracks() throws(AppError) -> [SDTrack] {
+        try fetch(LibrarySnapshotReader.orderedPlaylist)
     }
 }
 
@@ -61,9 +70,9 @@ extension CollectionManager {
 
 /// 创建测试用的 PlaylistManager 实例
 @MainActor
-func createTestPlaylistManager() throws -> PlaylistManager {
+func createTestPlaylistManager() async throws -> PlaylistManager {
     let dataService = try createTestDataService()
-    return PlaylistManager(dataService: dataService)
+    return await PlaylistManager(dataService: dataService)
 }
 
 /// 创建测试用的 CollectionManager 实例
@@ -85,7 +94,6 @@ extension TestDataServiceProxy {
     func fetch<T: PersistentModel>(_ descriptor: FetchDescriptor<T>) throws(AppError) -> [T] { try base.fetch(descriptor) }
     func fetchCount(_ descriptor: FetchDescriptor<some PersistentModel>) throws(AppError) -> Int { try base.fetchCount(descriptor) }
     func save() throws(AppError) { try base.save() }
-    func fetchPlaylistTracks() throws(AppError) -> [SDTrack] { try base.fetchPlaylistTracks() }
     func fetchAlbums() throws(AppError) -> [SDAlbum] { try base.fetchAlbums() }
     func findAlbum(byStableId id: UUID) -> SDAlbum? { base.findAlbum(byStableId: id) }
 }
@@ -96,12 +104,15 @@ func makeTestPlaybackCoordinator(
     statisticsManager: (any StatisticsManagerProtocol)? = nil, playerCore: (any AudioPlayerCoreProtocol)? = nil,
     defaults: UserDefaults? = nil, playbackOrder: PlaybackOrderState? = nil,
     effects: (any PlaybackEffects)? = nil, artworkProvider: any PlaybackArtworkProviding = TestPlaybackArtwork()
-) -> PlaybackCoordinator {
-    PlaybackCoordinator(collectionManager: collectionManager, libraryStore: LibraryStore(dataService: dataService),
-                        statisticsManager: statisticsManager ?? StatisticsManager(dataService: dataService),
-                        playerCore: playerCore, defaults: defaults ?? UserDefaults(suiteName: "PlaybackTest.\(UUID())")!,
-                        playbackOrder: playbackOrder ?? PlaybackOrderState(), effects: effects ?? RecordingPlaybackEffects(),
-                        artworkProvider: artworkProvider)
+) async -> PlaybackCoordinator {
+    let playlist = await PlaylistManager(dataService: dataService)
+    return PlaybackCoordinator(
+        collectionManager: collectionManager, playlistManager: playlist,
+        statisticsManager: statisticsManager ?? StatisticsManager(dataService: dataService),
+        playerCore: playerCore, defaults: defaults ?? UserDefaults(suiteName: "PlaybackTest.\(UUID())")!,
+        playbackOrder: playbackOrder ?? PlaybackOrderState(), effects: effects ?? RecordingPlaybackEffects(),
+        artworkProvider: artworkProvider
+    )
 }
 
 struct TestPlaybackArtwork: PlaybackArtworkProviding {

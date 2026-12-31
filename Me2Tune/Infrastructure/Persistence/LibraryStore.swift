@@ -11,19 +11,11 @@ final class LibraryStore {
 
     // MARK: - Playlist
 
-    func playlistEntries() throws(AppError) -> (entries: [PlaylistEntry], needsOrderRepair: Bool) {
-        var previousOrder: Int?
-        var needsOrderRepair = false
-        let entries = try dataService.fetchPlaylistTracks().map { record in
-            let order = record.playlistOrder
-            if order == nil || order == previousOrder { needsOrderRepair = true }
-            previousOrder = order
-            return PlaylistEntry(track: record.toAudioTrack(), urlString: record.urlString)
-        }
-        return (entries, needsOrderRepair)
+    func playlist() async throws -> PlaylistSnapshot {
+        try await LibrarySnapshotReader.playlist(in: dataService.modelContext.container)
     }
 
-    func appendPlaylistTracks(_ tracks: [AudioTrack]) throws(AppError) -> [PlaylistEntry] {
+    func appendPlaylistTracks(_ tracks: [AudioTrack]) throws(AppError) -> [AudioTrack] {
         let writer = dataService.makeLibraryWriter()
         var byURL = try writer.findTracks(byURLs: tracks.map { $0.url.absoluteString })
         // Deletions leave gaps, so the visible count is not the next stored position.
@@ -33,25 +25,25 @@ final class LibraryStore {
         )
         last.fetchLimit = 1
         let start = (try writer.fetch(last).first?.playlistOrder ?? -1) + 1
-        var entries: [PlaylistEntry] = []
+        var entries: [AudioTrack] = []
         for track in tracks {
             let record = trackRecord(for: track, byURL: &byURL, using: writer)
             record.isInPlaylist = true
             record.playlistOrder = start + entries.count
-            entries.append(PlaylistEntry(track: record.toAudioTrack(), urlString: record.urlString))
+            entries.append(record.toAudioTrack())
         }
         try writer.save()
         return entries
     }
 
-    func removePlaylistTrack(at index: Int, in entries: [PlaylistEntry]) throws(AppError) {
+    func removePlaylistTrack(at index: Int, in entries: [AudioTrack]) throws(AppError) {
         let writer = dataService.makeLibraryWriter()
         let record = try records(for: entries[index...index], using: writer)[0]
         removeFromPlaylist(record, using: writer)
         try writer.save()
     }
 
-    func clearPlaylist(_ entries: [PlaylistEntry]) throws(AppError) {
+    func clearPlaylist(_ entries: [AudioTrack]) throws(AppError) {
         let writer = dataService.makeLibraryWriter()
         for record in try records(for: entries[...], using: writer) {
             removeFromPlaylist(record, using: writer)
@@ -65,7 +57,7 @@ final class LibraryStore {
         if record.albumEntries.isEmpty { writer.delete(record) }
     }
 
-    func reorderPlaylist(_ entries: [PlaylistEntry], repairOrder: Bool) throws(AppError) {
+    func reorderPlaylist(_ entries: [AudioTrack], repairOrder: Bool) throws(AppError) {
         let writer = dataService.makeLibraryWriter()
         let moved = try records(for: entries[...], using: writer)
         // Reuse only the positions in this interval. Legacy ties require the full visible order.
@@ -77,11 +69,11 @@ final class LibraryStore {
         try writer.save()
     }
 
-    private func records(for entries: ArraySlice<PlaylistEntry>, using writer: any DataServiceProtocol) throws(AppError) -> [SDTrack] {
-        let byURL = try writer.findTracks(byURLs: entries.map(\.urlString))
+    private func records(for entries: ArraySlice<AudioTrack>, using writer: any DataServiceProtocol) throws(AppError) -> [SDTrack] {
+        let byURL = try writer.findTracks(byURLs: entries.map { $0.url.absoluteString })
         var result: [SDTrack] = []
         for entry in entries {
-            guard let record = byURL[entry.urlString], record.stableId == entry.track.id else {
+            guard let record = byURL[entry.url.absoluteString], record.stableId == entry.id else {
                 throw .persistenceFailed("update playlist")
             }
             result.append(record)

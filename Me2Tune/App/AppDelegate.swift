@@ -24,7 +24,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var tagEditor: TagEditorModel?
 
     weak var fullModeWindow: NSWindow?
-    weak var playerViewModel: PlayerViewModel?
+    private var pendingOpenFiles: [URL] = []
+    weak var playerViewModel: PlayerViewModel? {
+        didSet {
+            guard playerViewModel != nil, !pendingOpenFiles.isEmpty else { return }
+            handleOpenFiles(pendingOpenFiles)
+            pendingOpenFiles.removeAll()
+        }
+    }
     
     // ✅ WindowStateMonitor 由 AppDelegate 持有，确保生命周期稳定
     var windowStateMonitor: WindowStateMonitor?
@@ -136,7 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// ✅ 优化：Mini模式下保持Mini界面，不强制切换
     private func handleOpenFiles(_ urls: [URL]) {
         guard let playerViewModel else {
-            logger.error("❌ PlayerViewModel not available for file opening")
+            pendingOpenFiles.append(contentsOf: urls)
             return
         }
         
@@ -162,30 +169,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             activateMainWindow()
         }
         
-        // ✅ 添加文件并播放（去重 + 精确索引）
-        Task { @MainActor in
-            let result = await playerViewModel.addTracksToPlaylist(urls: audioFiles)
-            if result.failure != nil {
-                LibraryErrorAlert.report(result)
-                return
-            }
-            
-            let firstFile = audioFiles[0]
-            let playIndex: Int? = if let existingIndex = result.existingTrackIndices[firstFile] {
-                existingIndex
-            } else {
-                result.firstNewTrackIndex
-            }
-            
-            if let index = playIndex,
-               playerViewModel.playlistManager.tracks.indices.contains(index)
-            {
-                playerViewModel.playPlaylistTrack(at: index)
-                logger.info("▶️ Playing track at index \(index)")
-            }
+        Task {
+            LibraryErrorAlert.report(await playerViewModel.openFiles(audioFiles))
         }
     }
-    
+
     // MARK: - Window Activation
     
     /// ✅ 健壮的窗口激活逻辑
