@@ -50,7 +50,7 @@ struct PlaybackLoadControllerTests {
             onTrackLoaded: { stateManager.setCurrentTrack(id: $0.id) },
             repeatModeProvider: { repeatMode },
             onPause: onPause,
-            onTrackRequested: { track in
+            onTrackRequested: { track, _ in
                 requestedTracks.trackIDs.append(track.id)
             }
         )

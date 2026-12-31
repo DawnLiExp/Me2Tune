@@ -534,8 +534,7 @@ struct PlaybackStateManagerTests {
         let manager = PlaybackStateManager(playlistManager: playlist, collectionManager: collection, sessionStore: store)
         let (album, _) = createTestAlbum(name: "Previous", trackCount: 1, dataService: dataService)
         manager.switchToAlbum(album, selecting: 0)
-        let restored = await manager.restoreState()
-        #expect(restored == nil)
+        #expect(await manager.restoreState() == 0.4)
         #expect(manager.playingSource == .playlist)
         #expect(manager.currentTrackID == nil)
         #expect(manager.currentTrackIndex == nil)
@@ -607,6 +606,7 @@ struct PlaybackStateManagerTests {
         try dataService.save()
 
         let playlistManager = PlaylistManager(dataService: dataService)
+        defer { withExtendedLifetime(playlistManager) {} }
         let sessionStore = makeSessionStore()
         let targetTrackID = playlistManager.tracks[2].id
         sessionStore.save(
@@ -624,11 +624,10 @@ struct PlaybackStateManagerTests {
             sessionStore: sessionStore
         )
 
-        let restored = await manager.restoreState()
-        #expect(restored?.source == .playlist)
-        #expect(restored?.track.id == targetTrackID)
-        #expect(restored?.trackIndex == 2)
-        #expect(restored?.volume == 0.8)
+        #expect(await manager.restoreState() == 0.8)
+        #expect(manager.playingSource == .playlist)
+        #expect(manager.currentTrack?.id == targetTrackID)
+        #expect(manager.currentTrackIndex == 2)
     }
 
     @Test("恢复状态 - SessionStore 无快照")
@@ -643,8 +642,7 @@ struct PlaybackStateManagerTests {
             sessionStore: sessionStore
         )
 
-        let restored = await manager.restoreState()
-        #expect(restored == nil)
+        #expect(await manager.restoreState() == nil)
         #expect(manager.playingSource == .playlist)
         #expect(manager.currentTrackIndex == nil)
     }
@@ -670,9 +668,12 @@ struct PlaybackStateManagerTests {
             sessionStore: sessionStore
         )
 
-        let restored = await manager.restoreState()
-        #expect(restored == nil)
+        let (previous, _) = createTestAlbum(name: "Previous", trackCount: 1, dataService: dataService)
+        manager.switchToAlbum(previous, selecting: 0)
+        #expect(await manager.restoreState() == 0.6)
         #expect(manager.playingSource == .playlist)
+        #expect(manager.currentTrack == nil)
+        #expect(manager.currentTrackID == nil)
     }
 
 }

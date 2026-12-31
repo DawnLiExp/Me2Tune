@@ -143,11 +143,7 @@ struct ColdStartFlashPreservationTests {
             sessionStore: sessionStore
         )
 
-        // 执行恢复 — 因为 playlist 中没有匹配的曲目，恢复应失败
-        let restored = await stateManager.restoreState()
-
-        // 恢复失败：返回 nil
-        #expect(restored == nil, "恢复应失败（曲目已被删除，playlist 中无匹配）")
+        #expect(await stateManager.restoreState() == 0.7, "曲目已被删除时仍恢复音量")
 
         // 恢复失败后 currentTrack 应为 nil
         #expect(stateManager.currentTrack == nil, "恢复失败后 currentTrack 应为 nil")

@@ -24,15 +24,16 @@ struct TagEditorModelTests {
         }
     }
 
-    private func setup(useAlias: Bool = false, loadImmediately: Bool = true, core: (any AudioPlayerCoreProtocol)? = nil,
+    private func setup(fixture: String = "aac.m4a", useAlias: Bool = false, loadImmediately: Bool = true,
+                       core: (any AudioPlayerCoreProtocol)? = nil,
                        stage: (@Sendable (TagSaveStage) throws -> Void)? = nil) async throws
         -> (TagEditorModel, FailingTagDataService, SDTrack, URL) {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("EditorTest-\(UUID())")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent("test.m4a")
-        try FileManager.default.copyItem(at: TrackTagServiceTests.fixtures.appendingPathComponent("aac.m4a"), to: url)
+        let url = dir.appendingPathComponent(fixture)
+        try FileManager.default.copyItem(at: TrackTagServiceTests.fixtures.appendingPathComponent(fixture), to: url)
         let data = FailingTagDataService(base: try createTestDataService())
-        let reference = useAlias ? dir.appendingPathComponent("alias.m4a") : url
+        let reference = useAlias ? dir.appendingPathComponent("alias").appendingPathExtension(url.pathExtension) : url
         if useAlias { try FileManager.default.createSymbolicLink(at: reference, withDestinationURL: url) }
         let dto = TrackImportReader.read(reference)
         let record = SDTrack(from: dto)
@@ -108,6 +109,24 @@ struct TagEditorModelTests {
         #expect(try Data(contentsOf: model.track.url) == original)
     }
 
+    @Test("A comment-only edit keeps the imported artist for multivalue tags", arguments: TrackTagServiceTests.names)
+    func commentPreservesArtist(_ fixture: String) async throws {
+        let (model, data, record, dir) = try await setup(fixture: fixture)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let artist = try #require(model.track.artist)
+        let snapshot = try #require(model.snapshot)
+        #expect(snapshot.values(.artist).count == 2)
+        #expect(snapshot.isReadOnly(.artist))
+        model.draft[.comment] = "Edited comment"
+        model.save()
+        try #require(await waitUntil { !model.isSaving })
+        try #require(model.fileWasSaved && model.receipt == nil)
+        let saved = data.makeLibraryWriter()
+        #expect(try saved.trackForUpdate(id: record.stableId)?.artist == artist)
+        #expect(model.player.playlistManager.tracks.first?.artist == artist)
+        #expect(TrackImportReader.read(model.track.url).artist == artist)
+    }
+
     @Test("File commit survives database failure; retry only synchronizes and keeps stable identity")
     func databaseFailureRetry() async throws {
         let core = TagEditorPlaybackCore()
@@ -133,6 +152,13 @@ struct TagEditorModelTests {
         #expect(!model.player.isSavingTags)
         let savedFile = try Data(contentsOf: model.track.url)
         data.failSaves = false
+        // A failed reread must leave the receipt and the existing library fields intact.
+        try Data("Unreadable tag fixture".utf8).write(to: model.track.url)
+        model.retrySynchronization()
+        try #require(await waitUntil { !model.isSaving })
+        #expect(model.receipt != nil)
+        #expect(try data.makeLibraryWriter().trackForUpdate(id: id)?.title == originalTitle)
+        try savedFile.write(to: model.track.url)
         model.player.play()
         #expect(await waitUntil { model.player.isPlaying })
         let stops = core.stopCount

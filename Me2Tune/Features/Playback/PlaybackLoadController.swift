@@ -12,7 +12,7 @@ final class PlaybackLoadController {
     private let onTrackLoaded: @MainActor (AudioTrack) -> Void
     private let repeatModeProvider: @MainActor () -> RepeatMode
     private let onPause: @MainActor () -> Void
-    private let onTrackRequested: @MainActor (AudioTrack) -> Void
+    private let onTrackRequested: @MainActor (AudioTrack, Bool) -> Void
     let order: PlaybackOrderState
 
     private(set) var generation = UUID()
@@ -36,7 +36,7 @@ final class PlaybackLoadController {
         onTrackLoaded: @escaping @MainActor (AudioTrack) -> Void,
         repeatModeProvider: @escaping @MainActor () -> RepeatMode,
         onPause: @escaping @MainActor () -> Void,
-        onTrackRequested: @escaping @MainActor (AudioTrack) -> Void,
+        onTrackRequested: @escaping @MainActor (AudioTrack, Bool) -> Void,
         order: PlaybackOrderState = PlaybackOrderState()
     ) {
         self.playerCore = playerCore
@@ -66,7 +66,7 @@ final class PlaybackLoadController {
         loadingAutomatic = automatic
         order.request(selection)
         pendingStart = selection
-        onTrackRequestedIfPresent(selection.id)
+        onTrackRequestedIfPresent(selection.id, resuming: resumeTime != nil)
         playerCore.prepareForTrackSwitch()
         let request = generation
         let source = stateManager.playingSource
@@ -124,8 +124,8 @@ final class PlaybackLoadController {
         return generation == request && stateManager.playingSource == source
     }
 
-    private func onTrackRequestedIfPresent(_ id: UUID) {
-        if let track = stateManager.currentTracks.first(where: { $0.id == id }) { onTrackRequested(track) }
+    private func onTrackRequestedIfPresent(_ id: UUID, resuming: Bool = false) {
+        if let track = stateManager.currentTracks.first(where: { $0.id == id }) { onTrackRequested(track, resuming) }
     }
 
     func restore(_ track: AudioTrack) async -> Bool {

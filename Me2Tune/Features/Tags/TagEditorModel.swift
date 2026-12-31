@@ -84,7 +84,7 @@ final class TagEditorModel: Identifiable {
         guard !isBusy, receipt == nil else { return }
         readState = .reading
         do {
-            let read = try await service.read(url: track.resolveURL() ?? track.url)
+            let read = try await service.read(url: track.resolveURL())
             snapshot = read
             draft = Dictionary(uniqueKeysWithValues: TagField.allCases.map { ($0, read.text($0)) })
             artwork = read.artwork
@@ -152,7 +152,7 @@ final class TagEditorModel: Identifiable {
     }
 
     private func synchronize(_ receipt: TagSaveReceipt) async throws {
-        let current = try await service.read(url: receipt.url)
+        let current = try await service.readLibraryMetadata(url: receipt.url)
         try await synchronizer.synchronize(id: receipt.trackID, snapshot: current)
         try await service.finishSave(receipt: receipt)
         self.receipt = nil

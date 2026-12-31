@@ -316,7 +316,7 @@ struct PlaybackCoordinatorTests {
             expectedID = successor.id
             let synchronizer = TagMetadataSynchronizer(store: LibraryStore(dataService: data), collectionManager: collection,
                                                      playback: coordinator, artworkProvider: cover)
-            try await synchronizer.synchronize(id: successor.id, snapshot: tags.read(url: url))
+            try await synchronizer.synchronize(id: successor.id, snapshot: tags.readLibraryMetadata(url: url))
             #expect(coordinator.playbackStateManager.currentTrack?.metadataRevision != successor.metadataRevision)
         } else {
             expectedID = other[1].id
@@ -482,6 +482,69 @@ struct PlaybackCoordinatorTests {
         #expect(coordinator.playbackOrder.ids.isEmpty)
     }
 
+    @Test("移除预载后继不重复计数，手动重播同曲仍可计数")
+    func removingPreloadPreservesPlayCount() async throws {
+        let data = try createTestDataService()
+        let tracks = makeTracks(count: 2)
+        _ = try LibraryStore(dataService: data).appendPlaylistTracks(tracks)
+        let core = MockAudioPlayerCore()
+        let statistics = MockStatisticsManager()
+        let coordinator = makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
+            dataService: data, statisticsManager: statistics, playerCore: core)
+        coordinator.playPlaylistTrack(at: 0)
+        try #require(await waitUntil { core.playCallCount == 1 })
+        core.confirmSeek(to: 100)
+        coordinator.playerCoreDecodingComplete(for: tracks[0])
+        try #require(await waitUntil { statistics.incrementCount == 1 && core.enqueueTrackCallIDs == [tracks[1].id] })
+
+        try coordinator.removeTrackFromPlaylist(at: 1)
+        try #require(await waitUntil { core.playCallCount == 2 })
+        #expect(core.getCurrentPlaybackTime() == 100)
+        core.confirmSeek(to: 105)
+
+        coordinator.playPlaylistTrack(at: 0)
+        try #require(await waitUntil { core.playCallCount == 3 })
+        #expect(statistics.incrementCount == 1)
+        core.confirmSeek(to: 100)
+        try #require(await waitUntil { statistics.incrementCount >= 2 })
+        #expect(statistics.incrementCount == 2)
+    }
+
+    @Test("移除列表中的当前曲仅在列表播放时清除展示状态", arguments: [true, false])
+    func removingCurrentTrackClearsPresentation(playingAlbum: Bool) async throws {
+        let data = try createTestDataService()
+        let tracks = makeTracks(count: 2)
+        _ = try LibraryStore(dataService: data).appendPlaylistTracks(tracks)
+        let core = MockAudioPlayerCore()
+        let effects = RecordingPlaybackEffects()
+        let cover = HeldPlaybackArtwork(holdingNext: tracks[0].url)
+        let coordinator = makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
+            dataService: data, playerCore: core, effects: effects, artworkProvider: cover)
+        defer { cover.release() }
+        if playingAlbum { coordinator.playAlbum(makeAlbum(with: tracks)) }
+        else { coordinator.playPlaylistTrack(at: 0) }
+        try #require(await waitUntil { cover.isWaiting })
+        cover.release(with: NSImage(size: NSSize(width: 8, height: 8)))
+        try #require(await waitUntil { coordinator.isPlaying && coordinator.currentArtwork != nil })
+        core.confirmSeek(to: 15)
+        coordinator.playerCoreDidChangeSeekTarget(to: 30)
+        let start = effects.events.count
+
+        try coordinator.removeTrackFromPlaylist(at: 0)
+
+        #expect(coordinator.isPlaying == playingAlbum)
+        #expect((coordinator.currentArtwork != nil) == playingAlbum)
+        #expect(coordinator.duration == (playingAlbum ? tracks[0].duration : 0))
+        #expect(coordinator.playbackProgressState.currentTime == (playingAlbum ? 15 : 0))
+        #expect(coordinator.playbackProgressState.seekTarget == (playingAlbum ? 30 : nil))
+        if playingAlbum {
+            #expect(effects.events.count == start)
+        } else {
+            #expect(effects.events[start...].contains(.dock(false)))
+            #expect(effects.events[start...].contains(.cleared))
+        }
+    }
+
     @Test("清空已暂停的专辑后退出旧会话，主动切歌从 Playlist 开始")
     func clearPausedAlbum() async throws {
         let data = try createTestDataService()
@@ -499,6 +562,7 @@ struct PlaybackCoordinatorTests {
         coordinator.playAlbum(album, startAt: 1)
         try #require(await waitUntil { coordinator.isPlaying })
         coordinator.pause()
+        coordinator.toggleMute()
         coordinator.saveState()
         let session = PlaybackSessionStore(defaults: defaults)
         try #require(session.load()?.albumID == album.id)
@@ -509,10 +573,13 @@ struct PlaybackCoordinatorTests {
         #expect(effects.events.last == .cleared)
         try #require(await waitUntil { session.load()?.sourceKind == .playlist })
         #expect(session.load()?.albumID == nil && session.load()?.currentTrackID == nil)
+        let reopenedCore = MockAudioPlayerCore()
         let reopened = makeTestPlaybackCoordinator(collectionManager: CollectionManager(libraryStore: store),
-            dataService: data, playerCore: MockAudioPlayerCore(), defaults: defaults)
+            dataService: data, playerCore: reopenedCore, defaults: defaults)
         #expect(await reopened.restoreState() == false)
         #expect(reopened.playbackStateManager.currentTrack == nil && !reopened.hasPlaybackSession)
+        #expect(reopened.volume == 0 && reopenedCore.immediateVolume == 0)
+        #expect(reopenedCore.loadTrackCallIDs.isEmpty)
 
         coordinator.next()
         #expect(await waitUntil { coordinator.isPlaying && coordinator.playbackStateManager.currentTrackID == tracks[2].id })
@@ -1211,7 +1278,10 @@ private final class MockAudioPlayerCore: AudioPlayerCoreProtocol {
         delegate?.playerCoreDidConfirmSeek(to: time)
     }
 
-    func setVolume(_ volume: Double, immediately: Bool) {}
+    private(set) var immediateVolume: Double?
+    func setVolume(_ volume: Double, immediately: Bool) {
+        if immediately { immediateVolume = volume }
+    }
 
     func prepareForTrackSwitch() {
         prepareCallCount += 1

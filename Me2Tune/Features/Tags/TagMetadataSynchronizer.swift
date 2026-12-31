@@ -7,7 +7,7 @@ struct TagMetadataSynchronizer {
     let playback: PlaybackCoordinator
     let artworkProvider: any PlaybackArtworkProviding
 
-    func synchronize(id: UUID, snapshot: TagSnapshot) async throws {
+    func synchronize(id: UUID, snapshot: LibraryTrackMetadata) async throws {
         let playlist = playback.playlistManager
         let previous = playlist.tracks.first { $0.id == id }
             ?? playback.playbackStateManager.currentTracks.first { $0.id == id }
@@ -18,13 +18,7 @@ struct TagMetadataSynchronizer {
             await LyricsCacheService.shared.invalidate(url: url)
         }
 
-        let title = snapshot.text(.title).trimmingCharacters(in: .whitespacesAndNewlines)
-        let artist = snapshot.values(.artist).joined(separator: "; ")
-        let album = snapshot.values(.album).joined(separator: "; ")
-        guard let track = try store.updateTrackMetadata(
-            id: id, fileURL: snapshot.url, title: title, artist: artist.isEmpty ? nil : artist,
-            albumTitle: album.isEmpty ? nil : album, previous: previous
-        ) else { return }
+        guard let track = try store.updateTrackMetadata(id: id, metadata: snapshot, previous: previous) else { return }
 
         playlist.refreshTrackMetadata(track)
         collectionManager.refreshTrackMetadata(track)

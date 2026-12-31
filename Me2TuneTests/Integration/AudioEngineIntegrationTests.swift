@@ -15,6 +15,42 @@ import Testing
 @MainActor
 @Suite("SFBAudioEngine 实际播放", .serialized)
 struct AudioEngineIntegrationTests {
+    @Test("文件重命名后标签编辑和两种播放方式都能定位原文件")
+    func renamedTrack() async throws {
+        let (url, service) = try TrackTagServiceTests().setup("vorbis.flac")
+        let directory = url.deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let track = TrackImportReader.read(url)
+        let moved = directory.appending(path: "renamed.flac")
+        try FileManager.default.moveItem(at: url, to: moved)
+        let tags = try await service.read(url: track.resolveURL())
+        #expect(tags.url == moved.resolvingSymlinksInPath())
+        for buffered in [false, true] {
+            let decoder = try AudioPlayerCore.makeDecoder(for: track, bufferingEnabled: buffered)
+            try decoder.open()
+            defer { try? decoder.close() }
+            #expect(decoder.length > 0)
+        }
+    }
+
+    @Test("软链接和实际文件遵守相同的 100 MiB 缓冲上限")
+    func bufferingFileSize() throws {
+        let (url, _) = try TrackTagServiceTests().setup("vorbis.flac")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let link = url.deletingLastPathComponent().appending(path: "link.flac")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: url)
+        let file = try FileHandle(forWritingTo: url)
+        defer { try? file.close() }
+        let limit: UInt64 = 100 * 1024 * 1024
+        for size in [limit, limit + 1] {
+            try file.truncate(atOffset: size)
+            for path in [url, link] {
+                let bytes = AudioBufferDetector.calculateBufferSize(for: path, bitrate: nil, isNetworkStorage: false)
+                #expect((bytes != nil) == (size <= limit))
+            }
+        }
+    }
+
     @Test("Opus in Ogg decodes with direct and buffered input", arguments: ["opus", "ogg", "oga"])
     func opusPlayback(_ ext: String) throws {
         let url = FileManager.default.temporaryDirectory
@@ -180,7 +216,7 @@ struct AudioEngineIntegrationTests {
         let jpeg = try Data(contentsOf: TrackTagServiceTests.fixtures.appendingPathComponent("cover.jpg"))
         let receipt = try await service.save(trackID: next.id, baseline: snapshot,
             patch: TagPatch(fields: ["TITLE": "Saved while queued"], artworkChanged: true, artwork: jpeg))
-        let saved = try await service.read(url: url)
+        let saved = try await service.readLibraryMetadata(url: url)
         let synchronizer = TagMetadataSynchronizer(store: LibraryStore(dataService: data), collectionManager: collection,
                                                  playback: coordinator, artworkProvider: cache)
         try await synchronizer.synchronize(id: next.id, snapshot: saved)

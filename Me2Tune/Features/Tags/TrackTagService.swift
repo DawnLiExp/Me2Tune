@@ -155,6 +155,16 @@ actor TrackTagService {
                            pictures: pictures, primaryPicture: primary)
     }
 
+    // A failed synchronization read must keep the receipt, never import filename-only fallback values.
+    func readLibraryMetadata(url: URL) throws -> LibraryTrackMetadata {
+        let url = url.resolvingSymlinksInPath()
+        let before = try TagFingerprint(url: url)
+        let file = try SFBAudioEngine.AudioFile(readingPropertiesAndMetadataFrom: url)
+        let metadata = LibraryTrackMetadata(file: file)
+        guard before == (try TagFingerprint(url: url)) else { throw TagEditError.conflict }
+        return metadata
+    }
+
     func preflight(baseline: TagSnapshot) throws {
         guard baseline.writableFormat else { throw TagEditError.unsupported }
         guard !FileManager.default.fileExists(atPath: recoveryURL.path) else { throw TagEditError.pendingRecovery }

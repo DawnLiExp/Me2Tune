@@ -445,7 +445,9 @@ struct CollectionManagerTests {
         let freshPlaylist = PlaylistManager(dataService: reopened)
         let freshCollection = CollectionManager(dataService: reopened)
         let restored = PlaybackStateManager(playlistManager: freshPlaylist, collectionManager: freshCollection, sessionStore: store)
-        #expect(await restored.restoreState()?.track.id == track.id)
+        #expect(await restored.restoreState() == 0.5)
+        #expect(restored.playingSource == .album(album.id))
+        #expect(restored.currentTrack?.id == track.id)
     }
 
     @Test("批量专辑逐张提交，只读失败保留待改数据并可单独重试")

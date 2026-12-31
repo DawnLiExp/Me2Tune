@@ -201,88 +201,27 @@ final class PlaybackStateManager {
         sessionStore.save(snapshot)
     }
 
-    func restoreState() async -> RestoredState? {
-        if let snapshot = sessionStore.load() {
-            let restored = await restore(from: snapshot)
-            if restored != nil {
-                lastSavedSnapshot = snapshot
-            }
-            return restored
+    /// The saved volume still applies when the selection is empty or no longer in the library.
+    func restoreState() async -> Double? {
+        guard let snapshot = sessionStore.load() else {
+            logger.notice("No saved playback state found")
+            return nil
         }
-        logger.notice("No saved playback state found")
-        return nil
-    }
-
-    // MARK: - Private Helpers
-
-    private func fallbackToPlaylist() {
-        playingSource = .playlist
-        currentAlbumSnapshot = nil
-        currentTrackID = nil
-    }
-
-    private func restore(from snapshot: PlaybackSessionSnapshot) async -> RestoredState? {
+        lastSavedSnapshot = snapshot
         switch snapshot.sourceKind {
         case .playlist:
-            guard let playlistManager else { return nil }
-
-            playingSource = .playlist
-            currentAlbumSnapshot = nil
-            currentTrackID = nil
-
-            if let trackID = snapshot.currentTrackID,
-               let restoredIndex = playlistManager.index(ofID: trackID),
-               let restoredTrack = playlistManager.track(at: restoredIndex)
-            {
-                currentTrackID = trackID
-                logger.info("📋 Restored playlist track: \(restoredTrack.title)")
-                return RestoredState(
-                    source: .playlist,
-                    trackIndex: restoredIndex,
-                    track: restoredTrack,
-                    volume: snapshot.volume
-                )
-            }
-            return nil
-
+            let index = snapshot.currentTrackID.flatMap { playlistManager?.index(ofID: $0) }
+            switchToPlaylist(selecting: index)
         case .album:
-            guard let albumID = snapshot.albumID,
-                  let album = await collectionManager?.loadSingleAlbum(id: albumID)
-            else {
-                fallbackToPlaylist()
-                return nil
-            }
-
-            playingSource = .album(albumID)
-            currentAlbumSnapshot = album
-            currentTrackID = nil
-
-            if let trackID = snapshot.currentTrackID,
-               let restoredTrack = album.tracks.first(where: { $0.id == trackID }),
-               let restoredIndex = album.tracks.firstIndex(where: { $0.id == trackID })
-            {
-                currentTrackID = trackID
+            if let albumID = snapshot.albumID, let trackID = snapshot.currentTrackID,
+               let album = await collectionManager?.loadSingleAlbum(id: albumID),
+               let index = album.tracks.firstIndex(where: { $0.id == trackID }) {
+                switchToAlbum(album, selecting: index)
                 collectionManager?.populateWithSingleAlbum(album)
-                logger.info("💿 Restored album track: \(restoredTrack.title)")
-                return RestoredState(
-                    source: .album(albumID),
-                    trackIndex: restoredIndex,
-                    track: restoredTrack,
-                    volume: snapshot.volume
-                )
+            } else {
+                switchToPlaylist()
             }
-
-            fallbackToPlaylist()
-            return nil
         }
-    }
-
-    // MARK: - Types
-
-    struct RestoredState {
-        let source: PlayingSource
-        let trackIndex: Int
-        let track: AudioTrack
-        let volume: Double?
+        return snapshot.volume
     }
 }

@@ -27,10 +27,11 @@ final class PlaybackStatisticsTracker {
         self.resetBoundary = resetBoundary
     }
 
-    func prepareForRequestedTrack(_ trackID: UUID) {
+    func prepareForRequestedTrack(_ trackID: UUID, resuming: Bool = false) {
+        // Replacing the decoder to discard a queued successor continues the same listening session.
+        if !resuming || currentTrackID != trackID { hasCountedCurrentSession = false }
         currentTrackID = trackID
         awaitingFirstActivation = true
-        hasCountedCurrentSession = false
     }
 
     // The core emits one activation per decoder, including same-track successors.

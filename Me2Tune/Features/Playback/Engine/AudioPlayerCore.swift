@@ -161,18 +161,19 @@ final class AudioPlayerCore: NSObject {
             }
             return try AudioDecoder(inputSource: source)
         }
+        let url = track.resolveURL()
         if bufferingEnabled {
-            let isNetwork = AudioBufferDetector.isNetworkStorage(url: track.url)
-            if AudioBufferDetector.calculateBufferSize(track: track, isNetworkStorage: isNetwork) != nil {
+            let isNetwork = AudioBufferDetector.isNetworkStorage(url: url)
+            if AudioBufferDetector.calculateBufferSize(for: url, bitrate: track.format.bitrate, isNetworkStorage: isNetwork) != nil {
                 do {
-                    let source = try InputSource(for: track.url, flags: .loadFilesInMemory)
+                    let source = try InputSource(for: url, flags: .loadFilesInMemory)
                     return try decoder(from: source)
                 } catch {
                     logger.warning("Buffering failed, using direct playback: \(error)")
                 }
             }
         }
-        return try decoder(from: InputSource(for: track.url, flags: []))
+        return try decoder(from: InputSource(for: url, flags: []))
     }
 
     func play() {

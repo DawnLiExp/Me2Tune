@@ -32,7 +32,7 @@ final class PlaybackCoordinator {
         let target = url.resolvingSymlinksInPath()
         let ids = [playbackStateManager.currentTrackID, playbackOrder.requested?.id].compactMap { $0 }
         return playbackStateManager.currentTracks.contains {
-            ids.contains($0.id) && ($0.resolveURL() ?? $0.url).resolvingSymlinksInPath() == target
+            ids.contains($0.id) && $0.resolveURL().resolvingSymlinksInPath() == target
         }
     }
 
@@ -138,9 +138,9 @@ final class PlaybackCoordinator {
         onTrackLoaded: { [weak self] track in self?.commitCurrentTrack(track) },
         repeatModeProvider: { [weak self] in self?.repeatMode ?? .off },
         onPause: { [weak self] in self?.pause() },
-        onTrackRequested: { [weak self] track in
+        onTrackRequested: { [weak self] track, resuming in
             self?.activationArtworkTask?.cancel()
-            self?.statisticsTracker.prepareForRequestedTrack(track.id)
+            self?.statisticsTracker.prepareForRequestedTrack(track.id, resuming: resuming)
         },
         order: playbackOrder
     )
@@ -355,30 +355,28 @@ final class PlaybackCoordinator {
     func removeTrackFromPlaylist(at index: Int) throws(AppError) {
         guard !isPlaybackBlockedForTagSave else { return }
         guard let removedTrack = playlistManager.track(at: index) else { return }
-        let active = playbackStateManager.playingSource == .playlist
-        let wasCurrent = active && playbackStateManager.currentTrackID == removedTrack.id
-        let wasRequested = active && playbackOrder.requested?.id == removedTrack.id
-        let wasSubmitted = active && loadController.submitted?.id == removedTrack.id
-        let resumeTime = playerCore.getCurrentPlaybackTime()
-        let resumePlayback = isPlaying
         try playlistManager.removeTrack(at: index)
-        if wasCurrent || wasRequested || wasSubmitted { stopLoading() }
+        guard playbackStateManager.playingSource == .playlist else { return }
+
+        let wasCurrent = playbackStateManager.currentTrackID == removedTrack.id
         failedTrackRegistry.clear(removedTrack.id)
         playbackStateManager.handlePlaylistTrackRemoved(removedTrackID: removedTrack.id, wasPlaying: wasCurrent)
-        if active {
-            loadController.synchronizeOrder()
-            if wasCurrent {
-                resetOrder()
-                effectsController.clearNowPlayingInfo()
-            } else if wasSubmitted || wasRequested, let current = playbackStateManager.currentTrack {
-                loadController.start(playbackOrder.select(current.id), autoplay: resumePlayback, resumeTime: resumeTime)
+        if wasCurrent || playlistManager.isEmpty {
+            stopAfterRemovingSelection(disableRemoteCommands: playlistManager.isEmpty)
+            return
+        }
+
+        let removedPending = playbackOrder.requested?.id == removedTrack.id || loadController.submitted?.id == removedTrack.id
+        loadController.synchronizeOrder()
+        if removedPending {
+            if let current = playbackStateManager.currentTrack {
+                loadController.start(playbackOrder.select(current.id), autoplay: isPlaying,
+                                     resumeTime: playerCore.getCurrentPlaybackTime())
+            } else {
+                stopLoading()
             }
-            persistenceController.scheduleSave()
         }
-        if playlistManager.isEmpty, active {
-            effectsController.disableRemoteCommands()
-            effectsController.clearNowPlayingInfo()
-        }
+        persistenceController.scheduleSave()
     }
 
     func clearPlaylist() throws(AppError) {
@@ -387,7 +385,7 @@ final class PlaybackCoordinator {
         playbackStateManager.handlePlaylistCleared()
         failedTrackRegistry.pruneStale(keeping: Set(playbackStateManager.currentTracks.map(\.id)))
         if playbackStateManager.playingSource == .playlist {
-            stopAfterClearingSource()
+            stopAfterRemovingSelection()
         }
     }
 
@@ -396,10 +394,10 @@ final class PlaybackCoordinator {
         guard case .album = playbackStateManager.playingSource else { return }
         playbackStateManager.switchToPlaylist()
         failedTrackRegistry.pruneStale(keeping: Set(playlistManager.tracks.map(\.id)))
-        stopAfterClearingSource()
+        stopAfterRemovingSelection()
     }
 
-    private func stopAfterClearingSource() {
+    private func stopAfterRemovingSelection(disableRemoteCommands: Bool = true) {
         tagSaveRestartID = nil
         stopLoading()
         resetOrder()
@@ -409,7 +407,7 @@ final class PlaybackCoordinator {
         playbackProgressState.currentTime = 0
         playbackProgressState.seekTarget = nil
         effectsController.updateDockIcon(nil)
-        effectsController.disableRemoteCommands()
+        if disableRemoteCommands { effectsController.disableRemoteCommands() }
         effectsController.clearNowPlayingInfo()
         persistenceController.scheduleSave()
     }
@@ -430,20 +428,14 @@ final class PlaybackCoordinator {
     @discardableResult
     func restoreState() async -> Bool {
         guard !isPlaybackBlockedForTagSave else { return false }
-        guard let restored = await playbackStateManager.restoreState() else {
-            return false
-        }
-
-        guard !isPlaybackBlockedForTagSave else { return false }
-        if let savedVolume = restored.volume {
-            setVolume(savedVolume, immediately: true)
-            let pct = String(format: "%.0f", savedVolume * 100)
-            logger.debug("Restored volume: \(pct)%")
-        }
+        guard let savedVolume = await playbackStateManager.restoreState(),
+              !isPlaybackBlockedForTagSave else { return false }
+        setVolume(savedVolume, immediately: true)
+        guard let track = playbackStateManager.currentTrack else { return false }
 
         resetOrder()
         activationArtworkTask?.cancel()
-        return await loadController.restore(restored.track)
+        return await loadController.restore(track)
     }
 
     func saveState() {

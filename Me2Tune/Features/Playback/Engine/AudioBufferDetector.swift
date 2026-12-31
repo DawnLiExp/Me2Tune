@@ -66,15 +66,16 @@ enum AudioBufferDetector {
     
     /// 计算应该预缓冲的字节数
     /// - Parameters:
-    ///   - track: 音频曲目
+    ///   - url: 音频文件位置
+    ///   - bitrate: 码率（kbps）
     ///   - isNetworkStorage: 是否为网络存储
     /// - Returns: 缓冲字节数，如果返回 nil 表示文件超过限制不应缓冲
-    static func calculateBufferSize(track: AudioTrack, isNetworkStorage: Bool) -> Int? {
-        // 检查文件大小
-        guard let fileSize = try? FileManager.default.attributesOfItem(atPath: track.url.path)[.size] as? UInt64,
+    static func calculateBufferSize(for url: URL, bitrate: Int?, isNetworkStorage: Bool) -> Int? {
+        // The decoder reads the link target, not the link itself.
+        guard let fileSize = try? FileManager.default.attributesOfItem(atPath: url.resolvingSymlinksInPath().path)[.size] as? UInt64,
               fileSize <= maxBufferSize
         else {
-            logger.info("File too large for buffering: \(track.url.lastPathComponent)")
+            logger.info("File too large for buffering: \(url.lastPathComponent)")
             return nil
         }
         
@@ -82,7 +83,7 @@ enum AudioBufferDetector {
         let bufferDuration = isNetworkStorage ? networkBufferDuration : localBufferDuration
         
         // 获取码率（kbps），默认 320
-        let bitrate = track.format.bitrate ?? 320
+        let bitrate = bitrate ?? 320
         
         // 计算缓冲字节数: bitrate (kbps) × duration (s) ÷ 8 × 1024
         let bufferBytes = bitrate * Int(bufferDuration) / 8 * 1024
@@ -91,7 +92,7 @@ enum AudioBufferDetector {
         let actualBufferSize = min(bufferBytes, Int(fileSize), maxBufferSize)
         
         let bd = String(format: "%.1f", bufferDuration)
-        logger.debug("Buffer size: \(actualBufferSize) bytes (\(bd)s @ \(bitrate)kbps) - \(track.title)")
+        logger.debug("Buffer size: \(actualBufferSize) bytes (\(bd)s @ \(bitrate)kbps) - \(url.lastPathComponent)")
         
         return actualBufferSize
     }

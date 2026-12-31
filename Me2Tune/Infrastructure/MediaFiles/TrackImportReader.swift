@@ -2,6 +2,31 @@ import Foundation
 import OSLog
 import SFBAudioEngine
 
+// SFBAudioEngine selects the library's scalar values for each format, including multivalue tags.
+nonisolated struct LibraryTrackMetadata: Sendable {
+    let url: URL
+    private let title: String?
+    let artist: String?
+    let albumTitle: String?
+
+    init(file: AudioFile) {
+        let metadata = file.metadata
+        url = file.url
+        title = Self.trimmed(metadata.title)
+        artist = Self.trimmed(metadata.artist)
+        albumTitle = metadata.albumTitle
+    }
+
+    func displayTitle(for reference: URL) -> String {
+        title ?? reference.deletingPathExtension().lastPathComponent
+    }
+
+    private static func trimmed(_ value: String?) -> String? {
+        guard let text = value?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+        return text
+    }
+}
+
 nonisolated enum TrackImportReader {
     static func read(_ url: URL) -> AudioTrack {
         let bookmark = try? url.bookmarkData(
@@ -9,17 +34,17 @@ nonisolated enum TrackImportReader {
             includingResourceValuesForKeys: nil,
             relativeTo: nil
         )
-        let filenameTitle = url.deletingPathExtension().lastPathComponent
         guard let file = try? AudioFile(readingPropertiesAndMetadataFrom: url) else {
             Logger.audio.warning("Failed to read metadata for: \(url.lastPathComponent)")
+            let filenameTitle = url.deletingPathExtension().lastPathComponent
             return AudioTrack(id: UUID(), url: url, title: filenameTitle, artist: nil,
                               albumTitle: nil, duration: 0, format: .unknown, bookmark: bookmark)
         }
 
-        let metadata = file.metadata
+        let metadata = LibraryTrackMetadata(file: file)
         let properties = file.properties
-        let title = trimmed(metadata.title) ?? filenameTitle
-        let artist = trimmed(metadata.artist)
+        let title = metadata.displayTitle(for: url)
+        let artist = metadata.artist
         let duration = properties.duration ?? 0
         let format = AudioFormat(
             codec: properties.formatName,
@@ -41,11 +66,6 @@ nonisolated enum TrackImportReader {
             tracks.append(autoreleasepool { read(url) })
         }
         return tracks
-    }
-
-    private static func trimmed(_ value: String?) -> String? {
-        guard let text = value?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
-        return text
     }
 
     private static func estimateBitrate(url: URL, duration: TimeInterval) -> Int? {
