@@ -20,6 +20,7 @@ final class TagEditorModel: Identifiable {
     private(set) var readState: ReadState = .idle
     private(set) var isSaving = false
     private(set) var receipt: TagSaveReceipt?
+    private(set) var hasPathMismatch = false
     private(set) var fileWasSaved = false
     var message: String?
     var showUnsavedPrompt = false
@@ -133,9 +134,9 @@ final class TagEditorModel: Identifiable {
         }
     }
 
-    /// This path only reads the current file and retries database/cache synchronization.
-    func retrySynchronization() {
-        guard let receipt, !isBusy, !player.isRestoring else { return }
+    /// Recovery never rewrites the audio file.
+    func resolveRecovery(skipSync: Bool = false) {
+        guard let receipt, !isBusy, !player.isRestoring, !skipSync || hasPathMismatch else { return }
         isSaving = true; message = nil
         Task {
             defer {
@@ -143,7 +144,12 @@ final class TagEditorModel: Identifiable {
                 if let reply = terminationReply { terminationReply = nil; reply(false) }
             }
             do {
-                try await synchronize(receipt)
+                if skipSync {
+                    try await service.finishSave(receipt: receipt, keepingFiles: true)
+                    self.receipt = nil
+                } else {
+                    try await synchronize(receipt)
+                }
                 complete()
             } catch {
                 message = String(localized: "tag_recovery_needed") + "\n" + error.localizedDescription
@@ -153,7 +159,12 @@ final class TagEditorModel: Identifiable {
 
     private func synchronize(_ receipt: TagSaveReceipt) async throws {
         let current = try await service.readLibraryMetadata(url: receipt.url)
-        try await synchronizer.synchronize(id: receipt.trackID, snapshot: current)
+        do {
+            try await synchronizer.synchronize(id: receipt.trackID, snapshot: current)
+        } catch TagEditError.pathMismatch {
+            hasPathMismatch = true
+            throw TagEditError.pathMismatch
+        }
         try await service.finishSave(receipt: receipt)
         self.receipt = nil
     }

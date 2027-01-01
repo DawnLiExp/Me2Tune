@@ -172,8 +172,12 @@ struct TagEditorView: View {
         VStack(alignment: .leading, spacing: 16) {
             Text(LocalizedStringKey(model.fileWasSaved ? "tag_saved_sync_failed" : "tag_recovery_needed"))
             Text("tag_recovery_hint").font(.callout).foregroundStyle(.secondary)
-            Button(LocalizedStringKey(model.fileWasSaved ? "tag_retry_sync" : "tag_read_current")) { model.retrySynchronization() }
+            Button(LocalizedStringKey(model.fileWasSaved ? "tag_retry_sync" : "tag_read_current")) { model.resolveRecovery() }
                 .disabled(model.isBusy || model.player.isRestoring)
+            if model.hasPathMismatch {
+                Button("tag_keep_recovery_files") { model.resolveRecovery(skipSync: true) }
+                    .disabled(model.isBusy || model.player.isRestoring)
+            }
             if let receipt = model.receipt {
                 Button("tag_show_backup") { NSWorkspace.shared.activateFileViewerSelecting([receipt.backupURL]) }
                     .disabled(!FileManager.default.fileExists(atPath: receipt.backupURL.path))

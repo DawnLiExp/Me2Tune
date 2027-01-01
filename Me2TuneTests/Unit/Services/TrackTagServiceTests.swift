@@ -223,6 +223,33 @@ struct TrackTagServiceTests {
         } else { #expect(try await service.pendingRecovery() == nil) }
     }
 
+    @Test("A retargeted library link cannot overwrite either file", arguments: [false, true])
+    func changedLink(duringWrite: Bool) async throws {
+        let (url, _) = try setup("aac.m4a")
+        let dir = url.deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let original = try Data(contentsOf: url)
+        let other = dir.appending(path: "other.m4a")
+        let link = dir.appending(path: "alias.m4a")
+        try original.write(to: other)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: url)
+        @Sendable func retarget() throws {
+            try FileManager.default.removeItem(at: link)
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: other)
+        }
+        let service = TrackTagService(recoveryURL: dir.appending(path: "pending.json")) { stage in
+            if duringWrite && stage == .verify { try retarget() }
+        }
+        let baseline = try await service.read(url: link)
+        if !duringWrite { try retarget() }
+        await #expect(throws: TagEditError.conflict) {
+            try await service.save(trackID: UUID(), baseline: baseline, patch: TagPatch(fields: ["TITLE": "Wrong file"]))
+        }
+        #expect(try Data(contentsOf: url) == original)
+        #expect(try Data(contentsOf: other) == original)
+        #expect(try await service.pendingRecovery() == nil)
+    }
+
     @Test("External change during write prevents replacement")
     func conflictDuringSave() async throws {
         let (url, _) = try setup("aac.m4a")

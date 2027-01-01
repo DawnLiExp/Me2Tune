@@ -33,6 +33,7 @@ nonisolated struct TagPicture: Equatable, Sendable {
 }
 
 nonisolated struct TagSnapshot: Sendable {
+    let referenceURL: URL
     let url: URL
     let fingerprint: TagFingerprint
     let readOnlyReason: String?
@@ -83,11 +84,12 @@ nonisolated struct TagSaveReceipt: Codable, Sendable, Identifiable {
 
 nonisolated enum TagEditError: LocalizedError {
     case unreadable, conflict, readOnly, unsupported, pendingRecovery, validation, emptyPatch, playbackBusy
-    case invalidArtwork, unsupportedArtwork
+    case invalidArtwork, unsupportedArtwork, pathMismatch
     var errorDescription: String? {
         let key: String = switch self {
         case .unreadable: "tag_error_read"
         case .conflict: "tag_error_conflict"
+        case .pathMismatch: "tag_error_path_mismatch"
         case .readOnly: "tag_error_permission"
         case .unsupported: "tag_error_format"
         case .pendingRecovery: "tag_error_recovery"
@@ -114,8 +116,8 @@ actor TrackTagService {
             .appendingPathComponent("Me2Tune/TagEditing/pending.json")
     }
 
-    func read(url: URL) throws -> TagSnapshot {
-        let url = url.resolvingSymlinksInPath()
+    func read(url referenceURL: URL) throws -> TagSnapshot {
+        let url = referenceURL.resolvingSymlinksInPath()
         let before = try TagFingerprint(url: url)
         let fields: [String: [String]]
         let readOnlyReason: String?
@@ -150,7 +152,7 @@ actor TrackTagService {
             primary = attached.firstIndex { $0.type == .frontCover } ?? attached.indices.first
         }
         guard before == (try TagFingerprint(url: url)) else { throw TagEditError.conflict }
-        return TagSnapshot(url: url, fingerprint: before, readOnlyReason: readOnlyReason, fields: fields,
+        return TagSnapshot(referenceURL: referenceURL, url: url, fingerprint: before, readOnlyReason: readOnlyReason, fields: fields,
                            readOnlyFields: readOnlyFields, hasSynchronizedLyrics: raw?["synchronizedLyrics"] as? Bool == true,
                            pictures: pictures, primaryPicture: primary)
     }
@@ -165,10 +167,16 @@ actor TrackTagService {
         return metadata
     }
 
+    private func verifySource(_ baseline: TagSnapshot) throws {
+        // The original target can be intact even after the library link has changed.
+        guard baseline.referenceURL.resolvingSymlinksInPath() == baseline.url,
+              try TagFingerprint(url: baseline.url) == baseline.fingerprint else { throw TagEditError.conflict }
+    }
+
     func preflight(baseline: TagSnapshot) throws {
         guard baseline.writableFormat else { throw TagEditError.unsupported }
         guard !FileManager.default.fileExists(atPath: recoveryURL.path) else { throw TagEditError.pendingRecovery }
-        guard baseline.fingerprint == (try TagFingerprint(url: baseline.url)) else { throw TagEditError.conflict }
+        try verifySource(baseline)
         let values = try baseline.url.resourceValues(forKeys: [.isWritableKey, .isUserImmutableKey, .isSystemImmutableKey])
         guard values.isWritable == true, values.isUserImmutable != true, values.isSystemImmutable != true,
               FileManager.default.isWritableFile(atPath: baseline.url.deletingLastPathComponent().path) else { throw TagEditError.readOnly }
@@ -212,7 +220,7 @@ actor TrackTagService {
         try beforeStage(.verify)
         _ = try read(url: temporary)
         try Task.checkCancellation()
-        guard baseline.fingerprint == (try TagFingerprint(url: baseline.url)) else { throw TagEditError.conflict }
+        try verifySource(baseline)
         // From this point replacement may have occurred even if the OS reports an error.
         preserveRecovery = true
         try beforeStage(.replace)
@@ -226,8 +234,13 @@ actor TrackTagService {
         return try JSONDecoder().decode(TagSaveReceipt.self, from: Data(contentsOf: recoveryURL))
     }
 
-    func finishSave(receipt: TagSaveReceipt) throws {
+    func finishSave(receipt: TagSaveReceipt, keepingFiles: Bool = false) throws {
         guard let pending = try pendingRecovery(), pending.id == receipt.id else { throw TagEditError.pendingRecovery }
+        if keepingFiles {
+            let archive = recoveryURL.deletingLastPathComponent().appending(path: "\(receipt.id).json")
+            try FileManager.default.moveItem(at: recoveryURL, to: archive)
+            return
+        }
         for url in [receipt.backupURL, receipt.temporaryURL] where FileManager.default.fileExists(atPath: url.path) {
             try FileManager.default.removeItem(at: url)
         }

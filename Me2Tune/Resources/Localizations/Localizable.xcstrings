@@ -3531,6 +3531,23 @@
         }
       }
     },
+    "tag_error_path_mismatch" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The library path no longer points to the saved file. Restore the original link and retry, or skip synchronization to keep the recovery files."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "曲库路径与保存目标不一致。可以恢复原来的链接后重试，或跳过同步并保留恢复文件。"
+          }
+        }
+      }
+    },
     "tag_error_permission" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3680,6 +3697,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "可显示恢复副本，或重新读取当前文件并同步资料库。完成同步后清理恢复材料；不会自动回滚。"
+          }
+        }
+      }
+    },
+    "tag_keep_recovery_files" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skip Sync and Keep Recovery Files"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳过同步并保留恢复文件"
           }
         }
       }

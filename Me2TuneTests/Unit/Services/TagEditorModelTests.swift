@@ -17,7 +17,8 @@ struct TagEditorModelTests {
             let path = try #require(Bundle.main.path(forResource: language, ofType: "lproj"))
             let bundle = try #require(Bundle(path: path))
             for key in TagField.allCases.map(\.localizationKey) + ["tag_editor_title", "tag_save", "tag_stop_hint",
-                "tag_saved_sync_failed", "tag_recovery_needed", "tag_retry_sync", "tag_read_current", "tag_error_write", "quit_app"] {
+                "tag_saved_sync_failed", "tag_recovery_needed", "tag_retry_sync", "tag_read_current", "tag_error_write",
+                "tag_error_path_mismatch", "tag_keep_recovery_files", "quit_app"] {
                 #expect(bundle.localizedString(forKey: key, value: nil, table: nil) != key)
             }
             #expect(bundle.localizedString(forKey: "tag_title", value: nil, table: nil) == (language == "en" ? "Title" : "标题"))
@@ -166,7 +167,7 @@ struct TagEditorModelTests {
         data.failSaves = false
         // A failed reread must leave the receipt and the existing library fields intact.
         try Data("Unreadable tag fixture".utf8).write(to: model.track.url)
-        model.retrySynchronization()
+        model.resolveRecovery()
         try #require(await waitUntil { !model.isSaving })
         #expect(model.receipt != nil)
         #expect(try data.makeLibraryWriter().trackForUpdate(id: id)?.title == originalTitle)
@@ -176,7 +177,7 @@ struct TagEditorModelTests {
         let stops = core.stopCount
         var dismissed = false
         model.onDismiss = { dismissed = true }
-        model.retrySynchronization()
+        model.resolveRecovery()
         #expect(await waitUntil { !model.isSaving })
         #expect(dismissed)
         #expect(model.receipt == nil)
@@ -194,6 +195,42 @@ struct TagEditorModelTests {
         #expect(unrelated.name == "Unrelated pending change")
         #expect(model.player.playlistManager.tracks.first?.metadataRevision != oldRevision)
         #expect(model.player.playlistManager.tracks.first?.id == id)
+    }
+
+    @Test("Recovery checks the stored path even when the player still references the saved file")
+    func mismatchedRecovery() async throws {
+        let (model, data, record, dir) = try await setup()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let original = record.title
+        data.failSaves = true
+        model.draft[.title] = "Saved to B"
+        model.save()
+        try await requireEventually { !model.isSaving }
+        let receipt = try #require(model.receipt)
+        let service = TrackTagService(recoveryURL: dir.appending(path: "recovery.json"))
+        let backup = try Data(contentsOf: receipt.backupURL)
+        // An old bookmark could follow the file to B while the library still pointed to A.
+        let other = dir.appending(path: "A.m4a")
+        try backup.write(to: other)
+        data.failSaves = false
+        record.urlString = other.absoluteString
+        try data.save()
+        model.resolveRecovery()
+        try await requireEventually { !model.isSaving }
+        #expect(model.hasPathMismatch)
+        #expect(model.receipt?.id == receipt.id)
+        #expect(try await service.pendingRecovery()?.id == receipt.id)
+        #expect(try Data(contentsOf: receipt.backupURL) == backup)
+        #expect(try Data(contentsOf: other) == backup)
+        #expect(try data.makeLibraryWriter().trackForUpdate(id: record.stableId)?.title == original)
+        #expect(model.player.playlistManager.tracks.first?.title == original)
+        model.resolveRecovery(skipSync: true)
+        try await requireEventually { !model.isSaving }
+        #expect(try await service.pendingRecovery() == nil)
+        let archived = try Data(contentsOf: dir.appending(path: "\(receipt.id).json"))
+        #expect(try JSONDecoder().decode(TagSaveReceipt.self, from: archived).id == receipt.id)
+        #expect(try Data(contentsOf: receipt.backupURL) == backup)
+        #expect(try await service.read(url: receipt.url).text(.title) == "Saved to B")
     }
 
     @Test("Save failure keeps draft, releases playback gate, and cancels deferred quit")
