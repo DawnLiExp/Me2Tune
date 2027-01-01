@@ -197,6 +197,7 @@ struct TagEditorModelTests {
         model.resolveRecovery()
         try #require(await waitUntil { !model.isSaving })
         #expect(model.receipt != nil)
+        #expect(!model.hasPathMismatch)
         #expect(try data.makeLibraryWriter().trackForUpdate(id: id)?.title == originalTitle)
         try savedFile.write(to: model.track.url)
         model.player.play()
@@ -224,8 +225,8 @@ struct TagEditorModelTests {
         #expect(model.player.playlistManager.tracks.first?.id == id)
     }
 
-    @Test("Recovery checks the stored path even when the player still references the saved file")
-    func mismatchedRecovery() async throws {
+    @Test("Recovery checks the stored path even after the saved file is moved back", arguments: [false, true])
+    func mismatchedRecovery(movedBack: Bool) async throws {
         let (model, data, record, dir) = try await setup()
         defer { try? FileManager.default.removeItem(at: dir) }
         let original = record.title
@@ -238,7 +239,12 @@ struct TagEditorModelTests {
         let backup = try Data(contentsOf: receipt.backupURL)
         // An old bookmark could follow the file to B while the library still pointed to A.
         let other = dir.appending(path: "A.m4a")
-        try backup.write(to: other)
+        if movedBack {
+            try FileManager.default.moveItem(at: receipt.url, to: other)
+        } else {
+            try backup.write(to: other)
+        }
+        let originalData = try Data(contentsOf: other)
         data.failSaves = false
         record.urlString = other.absoluteString
         try data.save()
@@ -248,7 +254,7 @@ struct TagEditorModelTests {
         #expect(model.receipt?.id == receipt.id)
         #expect(try await service.pendingRecovery()?.id == receipt.id)
         #expect(try Data(contentsOf: receipt.backupURL) == backup)
-        #expect(try Data(contentsOf: other) == backup)
+        #expect(try Data(contentsOf: other) == originalData)
         #expect(try data.makeLibraryWriter().trackForUpdate(id: record.stableId)?.title == original)
         #expect(model.player.playlistManager.tracks.first?.title == original)
         model.resolveRecovery(skipSync: true)
@@ -257,7 +263,8 @@ struct TagEditorModelTests {
         let archived = try Data(contentsOf: dir.appending(path: "\(receipt.id).json"))
         #expect(try JSONDecoder().decode(TagSaveReceipt.self, from: archived).id == receipt.id)
         #expect(try Data(contentsOf: receipt.backupURL) == backup)
-        #expect(try await service.read(url: receipt.url).text(.title) == "Saved to B")
+        #expect(try await service.read(url: movedBack ? other : receipt.url).text(.title) == "Saved to B")
+        try await service.preflight(baseline: service.read(url: other))
     }
 
     @Test("Save failure keeps draft, releases playback gate, and cancels deferred quit")

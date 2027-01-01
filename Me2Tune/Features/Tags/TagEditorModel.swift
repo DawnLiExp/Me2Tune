@@ -158,9 +158,8 @@ final class TagEditorModel: Identifiable {
     }
 
     private func synchronize(_ receipt: TagSaveReceipt) async throws {
-        let current = try await service.readLibraryMetadata(url: receipt.url)
         do {
-            try await synchronizer.synchronize(id: receipt.trackID, snapshot: current)
+            try await synchronizer.synchronize(receipt, using: service)
         } catch TagEditError.pathMismatch {
             hasPathMismatch = true
             throw TagEditError.pathMismatch

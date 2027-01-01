@@ -1,6 +1,11 @@
 import Foundation
 
 extension LibraryStore {
+    func storedTrackURL(id: UUID) throws -> URL? {
+        let writer = dataService.makeLibraryWriter()
+        return try writer.trackForUpdate(id: id)?.toAudioTrack().url
+    }
+
     /// Preserve the library's symbolic-link reference when the tag editor writes its target.
     func updateTrackMetadata(id: UUID, metadata: LibraryTrackMetadata, previous: AudioTrack?) throws -> AudioTrack {
         let writer = dataService.makeLibraryWriter()

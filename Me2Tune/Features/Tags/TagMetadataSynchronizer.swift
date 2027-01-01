@@ -8,6 +8,22 @@ struct TagMetadataSynchronizer {
     let artworkProvider: any PlaybackArtworkProviding
     let lyricsCache: LyricsCacheService
 
+    func synchronize(_ receipt: TagSaveReceipt, using service: TrackTagService) async throws {
+        let snapshot: LibraryTrackMetadata
+        do {
+            snapshot = try await service.readLibraryMetadata(url: receipt.url)
+        } catch {
+            // An old receipt may name a file that has since moved back to the library path.
+            if let reference = try store.storedTrackURL(id: receipt.trackID),
+               FileManager.default.fileExists(atPath: reference.path),
+               reference.resolvingSymlinksInPath() != receipt.url {
+                throw TagEditError.pathMismatch
+            }
+            throw error
+        }
+        try await synchronize(id: receipt.trackID, snapshot: snapshot)
+    }
+
     func synchronize(id: UUID, snapshot: LibraryTrackMetadata) async throws {
         let playlist = playback.playlistManager
         let previous = playlist.tracks.first { $0.id == id }
