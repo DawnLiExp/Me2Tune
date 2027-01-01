@@ -130,6 +130,7 @@ final class PlaybackLoadController {
 
     func restore(_ track: AudioTrack) async -> Bool {
         invalidate()
+        loadingAutomatic = true
         let request = generation
         pendingStart = order.select(track.id)
         preparingID = track.id
@@ -140,8 +141,6 @@ final class PlaybackLoadController {
         guard success else {
             pendingStart = nil
             if wantsPlayback {
-                // Play was pressed while the restored file was still opening.
-                loadingAutomatic = false
                 handleDecodingFailure(for: track, isCurrent: true)
             }
             return false
