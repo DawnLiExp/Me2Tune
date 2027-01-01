@@ -47,11 +47,8 @@ final class RemoteCommandController {
 
         commandCenter.pauseCommand.addTarget { [weak self] _ -> MPRemoteCommandHandlerStatus in
             guard let self, let handlers = self.handlers else { return .commandFailed }
-            Task { @MainActor in
-                if handlers.isPlaying() {
-                    handlers.pause()
-                }
-            }
+            // A Finder import or a late preload can still start playback while the engine is idle.
+            Task { @MainActor in handlers.pause() }
             return .success
         }
 

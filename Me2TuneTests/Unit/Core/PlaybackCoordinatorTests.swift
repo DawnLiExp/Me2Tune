@@ -1272,7 +1272,7 @@ struct PlaybackCoordinatorTests {
         #expect(core.loadTrackCallIDs.isEmpty)
     }
 
-    enum FinderAction: CaseIterable { case none, selectAlbum, remotePause }
+    enum FinderAction: CaseIterable { case none, selectAlbum, remotePause, remotePauseWhilePaused }
 
     @Test("Finder 导入保留文件，后续点播专辑或系统暂停优先于自动播放", arguments: FinderAction.allCases)
     func finderAutoplay(_ action: FinderAction) async throws {
@@ -1295,15 +1295,17 @@ struct PlaybackCoordinatorTests {
             effects: effects, artworkProvider: TestPlaybackArtwork()
         ))
         let album = makeAlbum(with: makeTracks(count: 1))
-        if action == .remotePause {
+        let sendsPause = action == .remotePause || action == .remotePauseWhilePaused
+        if sendsPause {
             try #require(await waitUntil { vm.isPlaylistLoaded })
             vm.playAlbum(album)
             try #require(await waitUntil { vm.isPlaying && effects.handlers != nil })
+            if action == .remotePauseWhilePaused { vm.pause() }
         }
         let opening = Task { await vm.openFiles([file]) }
         try await requireEventually { gate.isWaiting }
         if action == .selectAlbum { vm.playAlbum(album) }
-        if action == .remotePause { effects.handlers?.pause() }
+        if sendsPause { effects.handlers?.pause() }
         gate.finish()
         let result = await opening.value
         #expect(result.newTracksCount == 1)
@@ -1312,7 +1314,7 @@ struct PlaybackCoordinatorTests {
         try #require(await waitUntil { core.playCallCount == 1 })
         #expect(vm.currentTrack?.id == expected.id)
         #expect(core.loadTrackCallIDs == [expected.id])
-        #expect(vm.isPlaying == (action != .remotePause))
+        #expect(vm.isPlaying == !sendsPause)
     }
 
     @Test("首读失败不写入空列表，重试后按最新音量恢复原选择")
