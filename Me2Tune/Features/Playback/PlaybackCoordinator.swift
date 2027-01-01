@@ -22,6 +22,7 @@ final class PlaybackCoordinator {
     private(set) var isSavingTags = false
     private(set) var isPlaybackBlockedForTagSave = false
     @ObservationIgnored private var tagSaveRestartID: UUID?
+    @ObservationIgnored private var pendingFileOpen: UUID?
 
     var hasPlaybackSession: Bool {
         isPlaying || loadController.hasLoadedTrack || loadController.hasPendingStart || loadController.submitted != nil
@@ -137,7 +138,7 @@ final class PlaybackCoordinator {
         onTrackPrepared: { [weak self] track in await self?.preparePresentation(for: track) },
         onTrackLoaded: { [weak self] track in self?.commitCurrentTrack(track) },
         repeatModeProvider: { [weak self] in self?.repeatMode ?? .off },
-        onPause: { [weak self] in self?.pause() },
+        onPause: { [weak self] in self?.pausePlayback() },
         onTrackRequested: { [weak self] track, resuming in
             self?.activationArtworkTask?.cancel()
             self?.statisticsTracker.prepareForRequestedTrack(track.id, resuming: resuming)
@@ -214,6 +215,11 @@ final class PlaybackCoordinator {
     }
 
     func play() {
+        pendingFileOpen = nil
+        resumePlayback()
+    }
+
+    private func resumePlayback() {
         guard !isPlaybackBlockedForTagSave else { return }
         if let id = tagSaveRestartID {
             tagSaveRestartID = nil
@@ -254,6 +260,11 @@ final class PlaybackCoordinator {
     }
 
     func pause() {
+        pendingFileOpen = nil
+        pausePlayback()
+    }
+
+    private func pausePlayback() {
         guard !isPlaybackBlockedForTagSave else { return }
         loadController.setPlaybackIntent(false)
         playerCore.pause()
@@ -289,6 +300,7 @@ final class PlaybackCoordinator {
     }
 
     func next() {
+        pendingFileOpen = nil
         guard !isPlaybackBlockedForTagSave else { return }
         tagSaveRestartID = nil
         loadController.synchronizeOrder()
@@ -298,6 +310,7 @@ final class PlaybackCoordinator {
     }
 
     func previous() {
+        pendingFileOpen = nil
         guard !isPlaybackBlockedForTagSave else { return }
         tagSaveRestartID = nil
         loadController.synchronizeOrder()
@@ -312,6 +325,7 @@ final class PlaybackCoordinator {
     }
 
     func playPlaylistTrack(at index: Int) {
+        pendingFileOpen = nil
         guard !isPlaybackBlockedForTagSave else { return }
         tagSaveRestartID = nil
         guard let track = playlistManager.track(at: index) else { return }
@@ -324,6 +338,7 @@ final class PlaybackCoordinator {
     }
 
     func playAlbum(_ album: Album, startAt index: Int = 0) {
+        pendingFileOpen = nil
         guard !isPlaybackBlockedForTagSave else { return }
         tagSaveRestartID = nil
         guard !album.tracks.isEmpty else {
@@ -338,6 +353,18 @@ final class PlaybackCoordinator {
         loadController.retryIfFailed(track)
         resetOrder()
         loadController.start(playbackOrder.select(track.id))
+    }
+
+    /// UI and media commands supersede Finder autoplay without cancelling the import.
+    func importForPlayback(_ urls: [URL]) async -> (AddTracksResult, Int?) {
+        let request = UUID()
+        pendingFileOpen = request
+        let result = await addTracksToPlaylist(urls: urls)
+        guard pendingFileOpen == request else { return (result, nil) }
+        pendingFileOpen = nil
+        guard result.failure == nil else { return (result, nil) }
+        let index = urls.first.flatMap { result.existingTrackIndices[$0] } ?? result.firstNewTrackIndex
+        return (result, index)
     }
 
     @discardableResult
@@ -451,7 +478,7 @@ final class PlaybackCoordinator {
               playbackStateManager.playingSource == .playlist, !isPlaybackBlockedForTagSave else { return false }
         if playbackStateManager.currentTrack == nil {
             playbackStateManager.setCurrentTrack(id: nil)
-            if loadController.wantsPlayback { play() }
+            if loadController.wantsPlayback { resumePlayback() }
             return false
         }
         return await restoreCurrentTrack()

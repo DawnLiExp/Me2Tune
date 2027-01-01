@@ -91,7 +91,7 @@ struct SearchTests {
     }
 
     @Test("Late cancelled query and data tasks cannot replace a newer batch", arguments: [false, true])
-    func lateCompletion(dataChange: Bool) async {
+    func lateCompletion(dataChange: Bool) async throws {
         let data = SearchFixtures.data()
         let next = SearchEngine.SearchData(playlist: Array(data.playlist.reversed()), albums: data.albums)
         let oldRequest = SearchEngine.Request(query: "old", version: data.version)
@@ -104,7 +104,7 @@ struct SearchTests {
                 return [] // Deliberately ignores cancellation at the computation layer.
             }, publish: { batch = $0 })
         }
-        await gate.waitUntilStarted()
+        try await requireEventually { gate.isWaiting }
         old.cancel()
         await SearchEngine.run(request: newRequest, data: dataChange ? next : data, canPublish: { true },
                                compute: { _, _ in [] }, publish: { batch = $0 })
@@ -116,7 +116,7 @@ struct SearchTests {
     }
 
     @Test("Closing animation rejects completion even before task cancellation")
-    func closingAndReopening() async {
+    func closingAndReopening() async throws {
         let data = SearchFixtures.data()
         let request = SearchEngine.Request(query: "shared", version: data.version)
         let gate = SuspensionGate()
@@ -128,7 +128,7 @@ struct SearchTests {
                 return []
             }, publish: { batch = $0 })
         }
-        await gate.waitUntilStarted()
+        try await requireEventually { gate.isWaiting }
         isClosing = true
         gate.finish()
         await old.value
@@ -139,7 +139,7 @@ struct SearchTests {
     }
 
     @Test("Disappearance cancellation survives reopening with the same request")
-    func disappearanceAndSameRequestReopen() async {
+    func disappearanceAndSameRequestReopen() async throws {
         let data = SearchFixtures.data()
         let request = SearchEngine.Request(query: "shared", version: data.version)
         let gate = SuspensionGate()
@@ -150,7 +150,7 @@ struct SearchTests {
                 return []
             }, publish: { batch = $0 })
         }
-        await gate.waitUntilStarted()
+        try await requireEventually { gate.isWaiting }
         old.cancel()
         await SearchEngine.run(request: request, data: data, canPublish: { true }, publish: { batch = $0 })
         let freshIDs = batch?.results.map(\.id)

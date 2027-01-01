@@ -24,13 +24,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     weak var tagEditor: TagEditorModel?
 
     weak var fullModeWindow: NSWindow?
-    private var pendingOpenFiles: [URL] = []
-    weak var playerViewModel: PlayerViewModel? {
-        didSet {
-            guard playerViewModel != nil, !pendingOpenFiles.isEmpty else { return }
-            handleOpenFiles(pendingOpenFiles)
-            pendingOpenFiles.removeAll()
-        }
+    private weak var playerViewModel: PlayerViewModel?
+    // Only queue requests until the main window knows whether the library opened.
+    private var pendingOpenFiles: [URL]? = []
+
+    func connectPlayer(_ player: PlayerViewModel, library: DataService) -> Bool {
+        let pending = pendingOpenFiles
+        pendingOpenFiles = nil
+        guard !library.isMigrationFailed else { return false }
+        playerViewModel = player
+        if let pending, !pending.isEmpty { handleOpenFiles(pending) }
+        return true
     }
     
     // ✅ WindowStateMonitor 由 AppDelegate 持有，确保生命周期稳定
@@ -131,8 +135,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func application(_ sender: NSApplication, openFile filename: String) -> Bool {
         logger.debug("📂 Open single file: \(filename)")
         let url = URL(fileURLWithPath: filename)
-        handleOpenFiles([url])
-        return true
+        return handleOpenFiles([url])
     }
     
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -140,11 +143,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         handleOpenFiles(urls)
     }
     
-    /// ✅ 优化：Mini模式下保持Mini界面，不强制切换
-    private func handleOpenFiles(_ urls: [URL]) {
+    @discardableResult
+    private func handleOpenFiles(_ urls: [URL]) -> Bool {
         guard let playerViewModel else {
-            pendingOpenFiles.append(contentsOf: urls)
-            return
+            pendingOpenFiles?.append(contentsOf: urls)
+            return pendingOpenFiles != nil
         }
         
         // 过滤音频文件
@@ -154,7 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         
         guard !audioFiles.isEmpty else {
             logger.warning("⚠️ No supported audio files in selection")
-            return
+            return false
         }
         
         logger.info("✅ Processing \(audioFiles.count) audio file(s)")
@@ -172,6 +175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task {
             LibraryErrorAlert.report(await playerViewModel.openFiles(audioFiles))
         }
+        return true
     }
 
     // MARK: - Window Activation

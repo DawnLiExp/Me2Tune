@@ -121,21 +121,21 @@ struct TestPlaybackArtwork: PlaybackArtworkProviding {
 }
 
 @MainActor
+func requireEventually(sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async throws {
+    let deadline = ContinuousClock.now + .seconds(5)
+    while !condition(), ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    try #require(condition(), "Timed out waiting for the test operation", sourceLocation: sourceLocation)
+}
+
+@MainActor
 final class SuspensionGate {
     private var completion: CheckedContinuation<Void, Never>?
-    private var started: CheckedContinuation<Void, Never>?
+    var isWaiting: Bool { completion != nil }
 
     func suspend() async {
-        await withCheckedContinuation { completion in
-            self.completion = completion
-            started?.resume()
-            started = nil
-        }
-    }
-
-    func waitUntilStarted() async {
-        if completion != nil { return }
-        await withCheckedContinuation { started = $0 }
+        await withCheckedContinuation { completion = $0 }
     }
 
     func finish() {
@@ -174,7 +174,11 @@ final class RecordingPlaybackEffects: PlaybackEffects {
     private(set) var events: [Event] = []
     func handleSeek(to time: TimeInterval) { events.append(.seek(time)) }
     func handlePlaybackStateChanged(isPlaying: Bool, currentTimeProvider: @escaping () -> TimeInterval) { events.append(.playing(isPlaying)) }
-    func ensureRemoteCommandsReady(handlers: PlaybackCommandHandlers) { events.append(.commandsReady) }
+    private(set) var handlers: PlaybackCommandHandlers?
+    func ensureRemoteCommandsReady(handlers: PlaybackCommandHandlers) {
+        self.handlers = handlers
+        events.append(.commandsReady)
+    }
     func disableRemoteCommands() { events.append(.commandsDisabled) }
     func updateNowPlayingInfo(track: AudioTrack, artwork: NSImage?, currentTime: TimeInterval, duration: TimeInterval, isPlaying: Bool) {
         events.append(.nowPlaying(track.id))

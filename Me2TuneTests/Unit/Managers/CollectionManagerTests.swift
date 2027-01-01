@@ -131,7 +131,7 @@ struct CollectionManagerTests {
         }
 
         let preload = Task { await manager.ensureLoaded() }
-        await gate.waitUntilStarted()
+        try await requireEventually { gate.isWaiting }
         Task { gate.finish() }
         await manager.ensureLoaded()
         #expect(manager.isLoaded)
@@ -154,7 +154,7 @@ struct CollectionManagerTests {
             return snapshot
         }
         let preload = Task { await manager.ensureLoaded() }
-        await gate.waitUntilStarted()
+        try await requireEventually { gate.isWaiting }
         #expect(manager.isLoading)
         Task { gate.finish() }
         _ = try await manager.addAlbumFromPlaylist(name: "Added", tracks: [SDTrack.makeSample().toAudioTrack()])
@@ -186,7 +186,7 @@ struct CollectionManagerTests {
         }
         manager.populateWithSingleAlbum(albums[0].toAlbum())
         let load = Task { await manager.ensureLoaded() }
-        await gate.waitUntilStarted()
+        try await requireEventually { gate.isWaiting }
         switch change {
         case .rename:
             try manager.renameAlbum(id: albums[0].stableId, newName: "Renamed")

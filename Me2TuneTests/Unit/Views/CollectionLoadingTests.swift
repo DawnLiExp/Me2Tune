@@ -40,7 +40,7 @@ struct CollectionLoadingTests {
             return labels(in: host).filter { titles.contains($0) }
         }
 
-        await gate.waitUntilStarted()
+        try await requireEventually { gate.isWaiting }
         #expect(displayedTitles().isEmpty)
         gate.finish()
 

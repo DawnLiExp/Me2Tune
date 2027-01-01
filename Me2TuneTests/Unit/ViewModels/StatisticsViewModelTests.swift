@@ -95,7 +95,7 @@ struct StatisticsViewModelTests {
     }
 
     @Test("上次概览读取已取消，迟到的结果不会覆盖新数据，趋势无需等待概览")
-    func cancelledOverviewCannotReplaceNewSnapshot() async {
+    func cancelledOverviewCannotReplaceNewSnapshot() async throws {
         let manager = MockStatisticsManager(periodData: [.daily: [DailyStatItem(id: "d", date: Date(), playCount: 7)]])
         let gate = SuspensionGate()
         var reads = 0
@@ -107,7 +107,7 @@ struct StatisticsViewModelTests {
         }, statisticsManager: manager)
 
         let old = Task { await model.refreshPresentationSnapshot() }
-        await gate.waitUntilStarted()
+        try await requireEventually { gate.isWaiting }
         let deadline = ContinuousClock.now + .seconds(2)
         while model.isLoading, ContinuousClock.now < deadline {
             await Task.yield()

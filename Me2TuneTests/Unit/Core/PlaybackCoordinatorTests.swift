@@ -481,7 +481,7 @@ struct PlaybackCoordinatorTests {
         let gate = SuspensionGate()
         core.enqueueGate = gate
         coordinator.playerCoreDecodingComplete(for: tracks[0])
-        await gate.waitUntilStarted()
+        try await requireEventually { gate.isWaiting }
         defer { gate.finish() }
         switch action {
         case "remove": try coordinator.removeTrackFromPlaylist(at: 1)
@@ -1214,7 +1214,7 @@ struct PlaybackCoordinatorTests {
             effects: RecordingPlaybackEffects(), artworkProvider: TestPlaybackArtwork()
         )
         let vm = PlayerViewModel(coordinator: coordinator)
-        await gate.waitUntilStarted()
+        try await requireEventually { gate.isWaiting }
         #expect(vm.isRestoring && !vm.isPlaylistLoaded)
         #expect(vm.volume == 0.3)
         vm.volume = 0.5
@@ -1236,8 +1236,46 @@ struct PlaybackCoordinatorTests {
         #expect(core.playCallCount == (action == "pause" ? 0 : 1))
     }
 
-    @Test("Finder 打开文件时，后续点播专辑只取消自动播放，保留导入", arguments: [false, true])
-    func openFilesWhileSelectingAlbum(selectAlbum: Bool) async throws {
+    @Test("启动时只向可用曲库转发文件，故障时退出保留上次选择", arguments: [false, true])
+    func openFilesAtStartup(failed: Bool) async throws {
+        let (file, _) = try TrackTagServiceTests().setup("vorbis.flac")
+        let dir = file.deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appending(path: "library.store")
+        if failed { try Data("Unreadable SQLite store".utf8).write(to: url) }
+        let data = DataService(storeURL: url)
+        try #require(data.isMigrationFailed == failed)
+        let defaults = UserDefaults(suiteName: "FailedStore.\(UUID())")!
+        let session = PlaybackSessionStore(defaults: defaults)
+        defer { session.clear() }
+        let savedID = UUID()
+        session.save(.init(sourceKind: .playlist, currentTrackID: savedID, volume: 0.4))
+        let core = MockAudioPlayerCore()
+        let coordinator = await makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
+            dataService: data, playerCore: core, defaults: defaults)
+        let player = PlayerViewModel(coordinator: coordinator)
+        let delegate = AppDelegate()
+        delegate.application(NSApp, open: [file])
+        let connected = delegate.connectPlayer(player, library: data)
+        try #require(connected == !failed)
+        if connected {
+            try await requireEventually { player.isPlaying }
+            #expect(player.currentTrack?.url == file)
+            #expect(core.playCallCount == 1)
+            return
+        }
+        #expect(!delegate.application(NSApp, openFile: file.path))
+        try #require(await waitUntil { player.restorationPhase == .completed })
+        delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
+        #expect(session.load()?.currentTrackID == savedID)
+        #expect(player.playlistManager.isEmpty)
+        #expect(core.loadTrackCallIDs.isEmpty)
+    }
+
+    enum FinderAction: CaseIterable { case none, selectAlbum, remotePause }
+
+    @Test("Finder 导入保留文件，后续点播专辑或系统暂停优先于自动播放", arguments: FinderAction.allCases)
+    func finderAutoplay(_ action: FinderAction) async throws {
         let data = try createTestDataService()
         let gate = SuspensionGate()
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mp3")
@@ -1249,22 +1287,32 @@ struct PlaybackCoordinatorTests {
             return [imported]
         })
         let core = MockAudioPlayerCore()
+        let effects = RecordingPlaybackEffects()
         let vm = PlayerViewModel(coordinator: PlaybackCoordinator(
             collectionManager: CollectionManager(dataService: data), playlistManager: playlist,
             statisticsManager: MockStatisticsManager(), playerCore: core,
             defaults: UserDefaults(suiteName: "Open.\(UUID())")!,
-            effects: RecordingPlaybackEffects(), artworkProvider: TestPlaybackArtwork()
+            effects: effects, artworkProvider: TestPlaybackArtwork()
         ))
-        let opening = Task { await vm.openFiles([file]) }
-        await gate.waitUntilStarted()
         let album = makeAlbum(with: makeTracks(count: 1))
-        if selectAlbum { vm.playAlbum(album) }
+        if action == .remotePause {
+            try #require(await waitUntil { vm.isPlaylistLoaded })
+            vm.playAlbum(album)
+            try #require(await waitUntil { vm.isPlaying && effects.handlers != nil })
+        }
+        let opening = Task { await vm.openFiles([file]) }
+        try await requireEventually { gate.isWaiting }
+        if action == .selectAlbum { vm.playAlbum(album) }
+        if action == .remotePause { effects.handlers?.pause() }
         gate.finish()
         let result = await opening.value
         #expect(result.newTracksCount == 1)
-        try #require(await waitUntil { core.playCallCount == 1 })
-        #expect(core.loadTrackCallIDs == [selectAlbum ? album.tracks[0].id : imported.id])
         #expect(playlist.tracks.first?.id == imported.id)
+        let expected = action == .none ? imported : album.tracks[0]
+        try #require(await waitUntil { core.playCallCount == 1 })
+        #expect(vm.currentTrack?.id == expected.id)
+        #expect(core.loadTrackCallIDs == [expected.id])
+        #expect(vm.isPlaying == (action != .remotePause))
     }
 
     @Test("首读失败不写入空列表，重试后按最新音量恢复原选择")

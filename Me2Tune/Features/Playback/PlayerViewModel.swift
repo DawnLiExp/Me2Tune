@@ -37,7 +37,6 @@ final class PlayerViewModel {
     }
 
     private let coordinator: PlaybackCoordinator
-    @ObservationIgnored private var pendingFileOpen: UUID?
 
     // ⚠️ 双向绑定：ScrollView 会将顶部可见 item 的 ID 写回此字段。
     // 移动歌曲后如不清除，SwiftUI 会自动滚回锚点曲目，导致新第 1 首不可见。
@@ -149,15 +148,9 @@ final class PlayerViewModel {
         coordinator.injectWindowStateMonitor(monitor)
     }
 
-    func play() {
-        pendingFileOpen = nil
-        coordinator.play()
-    }
+    func play() { coordinator.play() }
 
-    func pause() {
-        pendingFileOpen = nil
-        coordinator.pause()
-    }
+    func pause() { coordinator.pause() }
 
     func togglePlayPause() {
         if isPlaying {
@@ -167,15 +160,9 @@ final class PlayerViewModel {
         }
     }
 
-    func previous() {
-        pendingFileOpen = nil
-        coordinator.previous()
-    }
+    func previous() { coordinator.previous() }
 
-    func next() {
-        pendingFileOpen = nil
-        coordinator.next()
-    }
+    func next() { coordinator.next() }
 
     var canSeek: Bool { coordinator.canSeek }
 
@@ -196,17 +183,9 @@ final class PlayerViewModel {
         await coordinator.addTracksToPlaylist(urls: urls)
     }
 
-    /// A newer selection supersedes Finder autoplay, while the files still finish importing.
     func openFiles(_ urls: [URL]) async -> AddTracksResult {
-        let request = UUID()
-        pendingFileOpen = request
-        let result = await addTracksToPlaylist(urls: urls)
-        guard pendingFileOpen == request else { return result }
-        pendingFileOpen = nil
-        if result.failure == nil,
-           let index = urls.first.flatMap({ result.existingTrackIndices[$0] }) ?? result.firstNewTrackIndex {
-            playPlaylistTrack(at: index)
-        }
+        let (result, index) = await coordinator.importForPlayback(urls)
+        if let index { playPlaylistTrack(at: index) }
         return result
     }
 
@@ -232,13 +211,11 @@ final class PlayerViewModel {
     }
 
     func playPlaylistTrack(at index: Int) {
-        pendingFileOpen = nil
         coordinator.playPlaylistTrack(at: index)
         if currentTrack != nil { restorationPhase = .completed }
     }
 
     func playAlbum(_ album: Album, startAt index: Int = 0) {
-        pendingFileOpen = nil
         coordinator.playAlbum(album, startAt: index)
         if currentTrack != nil { restorationPhase = .completed }
     }

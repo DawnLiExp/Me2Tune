@@ -37,7 +37,6 @@ struct Me2TuneApp: App {
     private let dataService: DataService
     private let statisticsManager: StatisticsManager
     private let tagMetadataSynchronizer: TagMetadataSynchronizer
-    @State private var isMigrationFailed: Bool
     @State private var collectionManager: CollectionManager
     @State private var playerViewModel: PlayerViewModel
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
@@ -48,7 +47,6 @@ struct Me2TuneApp: App {
         let data = DataService.shared
         dataService = data
         statisticsManager = StatisticsManager(dataService: data)
-        _isMigrationFailed = State(wrappedValue: data.isMigrationFailed)
 
         let libraryStore = LibraryStore(dataService: data)
         let manager = CollectionManager(libraryStore: libraryStore)
@@ -68,7 +66,7 @@ struct Me2TuneApp: App {
 
     var body: some Scene {
         Window("Me2Tune", id: "main") {
-            ContentView(isMigrationFailed: isMigrationFailed, tagMetadataSynchronizer: tagMetadataSynchronizer,
+            ContentView(isMigrationFailed: dataService.isMigrationFailed, tagMetadataSynchronizer: tagMetadataSynchronizer,
                         onTagEditorChanged: { appDelegate.tagEditor = $0 })
                 .frame(minWidth: 495)
                 .environment(playerViewModel)
@@ -101,6 +99,7 @@ struct Me2TuneApp: App {
                     LyricsWindowController.shared.show()
                 }
                 .keyboardShortcut("l", modifiers: .command)
+                .disabled(dataService.isMigrationFailed)
             }
         }
 
@@ -127,7 +126,7 @@ struct Me2TuneApp: App {
 
         // ✅ 按依赖顺序设置 AppDelegate 属性
         appDelegate.registerFullModeWindow(window)
-        appDelegate.playerViewModel = playerViewModel
+        guard appDelegate.connectPlayer(playerViewModel, library: dataService) else { return }
         Task { [collectionManager] in
             await collectionManager.ensureLoaded()
         }

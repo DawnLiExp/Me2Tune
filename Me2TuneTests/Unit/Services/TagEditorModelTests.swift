@@ -42,7 +42,7 @@ struct TagEditorModelTests {
         let manager = CollectionManager(dataService: data)
         let coordinator = await makeTestPlaybackCoordinator(collectionManager: manager, dataService: data, playerCore: core)
         let player = PlayerViewModel(coordinator: coordinator)
-        while player.restorationPhase != .completed { await Task.yield() }
+        try await requireEventually { player.restorationPhase == .completed }
         let service = TrackTagService(recoveryURL: dir.appendingPathComponent("recovery.json"), beforeStage: stage ?? { _ in })
         let lyrics = LyricsCacheService(cacheDirectory: dir.appending(path: "lyrics"))
         let synchronizer = TagMetadataSynchronizer(store: LibraryStore(dataService: data), collectionManager: manager,

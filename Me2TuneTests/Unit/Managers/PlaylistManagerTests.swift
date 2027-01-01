@@ -564,7 +564,7 @@ extension PlaylistManagerTests {
             return try await store.playlist()
         })
         let adding = Task { await manager.addTracks(urls: urls) }
-        await gate.waitUntilStarted()
+        try await requireEventually { gate.isWaiting }
         manager.startLoading()
         #expect(!manager.isLoaded)
         #expect(try service.fetchPlaylistTracks().map(\.stableId) == ids)
@@ -591,7 +591,7 @@ extension PlaylistManagerTests {
             return snapshot
         })
         manager.startLoading()
-        await gate.waitUntilStarted()
+        try await requireEventually { gate.isWaiting }
         defer { gate.finish() }
         let record = try #require(service.fetchPlaylistTracks().first)
         record.title = "Updated"
@@ -618,11 +618,11 @@ extension PlaylistManagerTests {
         try #require(manager.isLoaded)
         let secondURL = overlapping ? urls[2] : urls[3]
         let first = Task { await manager.addTracks(urls: [urls[2], urls[0]]) }
-        await gate.waitForBatch(0)
+        try await requireEventually { gate.requests.count == 1 }
         #expect(manager.isLoading && manager.loadingCount == 1)
         try manager.moveTrack(from: 0, to: 1)
         let second = Task { await manager.addTracks(urls: [secondURL, urls[0]]) }
-        await gate.waitForBatch(1)
+        try await requireEventually { gate.requests.count == 2 }
         #expect(gate.requests == [[urls[2]], [secondURL]])
         #expect(manager.isLoading && manager.loadingCount == 2)
 
@@ -670,10 +670,10 @@ extension PlaylistManagerTests {
         let manager = PlaylistManager(libraryStore: LibraryStore(dataService: service), metadataLoader: gate.load)
         await manager.ensureLoaded()
         try #require(manager.isLoaded)
-        await confirmation("isLoading invalidates when loading starts") { changed in
+        try await confirmation("isLoading invalidates when loading starts") { changed in
             withObservationTracking { _ = manager.isLoading } onChange: { changed() }
             let pending = Task { await manager.addTracks(urls: [urls[0], urls[1], urls[2]]) }
-            await gate.waitForBatch(0)
+            try await requireEventually { gate.requests.count == 1 }
             #expect(manager.isLoading && manager.loadingCount == 2)
             let invalid = await manager.addTracks(urls: [directory.appendingPathComponent("missing.mp3")])
             #expect(invalid.newTracksCount == 0 && invalid.firstNewTrackIndex == nil)
@@ -709,7 +709,7 @@ extension PlaylistManagerTests {
         await manager.ensureLoaded()
         try #require(manager.isLoaded)
         let pending = Task { await manager.addTracks(urls: urls) }
-        await gate.waitForBatch(0)
+        try await requireEventually { gate.requests.count == 1 }
         #expect(gate.requests == [[urls[2]]])
         if clearAll { try manager.clearAll() } else { try manager.removeTrack(at: 0) }
         #expect(manager.isLoading && manager.loadingCount == 1)
@@ -741,9 +741,9 @@ extension PlaylistManagerTests {
         await manager.ensureLoaded()
         try #require(manager.isLoaded)
         let pending = Task { await manager.addTracks(urls: [urls[258]]) }
-        await gate.waitForBatch(0)
+        try await requireEventually { gate.requests.count == 1 }
         let failed = Task { await manager.addTracks(urls: Array(urls.prefix(258))) }
-        await gate.waitForBatch(1)
+        try await requireEventually { gate.requests.count == 2 }
         #expect(manager.isLoading && manager.loadingCount == 258)
         gate.complete(1)
         let result = await failed.value
@@ -838,20 +838,11 @@ private final class SecondFetchFailureService: TestDataServiceProxy {
 private final class PlaylistMetadataGate {
     private(set) var requests: [[URL]] = []
     private var pending: [Int: CheckedContinuation<[AudioTrack], Never>] = [:]
-    private var arrivals: [Int: CheckedContinuation<Void, Never>] = [:]
 
     func load(_ urls: [URL]) async -> [AudioTrack] {
         let batch = requests.count
         requests.append(urls)
-        return await withCheckedContinuation { continuation in
-            pending[batch] = continuation
-            arrivals.removeValue(forKey: batch)?.resume()
-        }
-    }
-
-    func waitForBatch(_ batch: Int) async {
-        if requests.indices.contains(batch) { return }
-        await withCheckedContinuation { arrivals[batch] = $0 }
+        return await withCheckedContinuation { pending[batch] = $0 }
     }
 
     func complete(_ batch: Int) {
