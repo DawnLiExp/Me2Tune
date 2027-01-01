@@ -296,8 +296,11 @@ extension AudioPlayerCore {
     private func handle(_ event: AudioPlayerEvent) {
         switch event {
         case .stateChanged:
-            // State notifications may be delayed; publish the current engine state.
-            isPlaying = player?.isPlaying ?? false
+            // SFB reports stopped before end-of-audio. Finish the drained session in the same
+            // main-actor turn so an immediate Play cannot resume an empty decoder queue.
+            let state = player?.playbackState
+            if state == .stopped, finishIfDrained() { return }
+            isPlaying = state == .playing
             delegate?.playerCoreDidUpdatePlaybackState(isPlaying)
         case .nowPlaying(let reference, let time):
             guard let reference else {
@@ -339,15 +342,20 @@ extension AudioPlayerCore {
             if let next = seek.nextTarget, submitSeek(to: next) { return }
             confirmSeek(time)
         case .end:
-            // Ignore unscoped end events from a previous load or while a successor is pending.
-            guard player?.currentDecoder == nil, player?.queueIsEmpty == true,
-                  decoderQueue.takeEnd() else { return }
-            activeSeek = nil
-            pause()
-            delegate?.playerCoreDidReachEnd()
+            finishIfDrained()
         case .error(let error):
             delegate?.playerCoreDidEncounterError(error)
         }
+    }
+
+    @discardableResult
+    private func finishIfDrained() -> Bool {
+        guard let player, player.currentDecoder == nil, player.queueIsEmpty,
+              decoderQueue.takeEnd() else { return false }
+        activeSeek = nil
+        pause()
+        delegate?.playerCoreDidReachEnd()
+        return true
     }
 
     private func notifyDecodingCompleteIfNeeded() {

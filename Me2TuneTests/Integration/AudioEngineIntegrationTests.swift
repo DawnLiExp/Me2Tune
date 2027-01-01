@@ -8,6 +8,7 @@
 import AppKit
 import AVFoundation
 import Foundation
+import Observation
 import SFBAudioEngine
 import Testing
 @testable import Me2Tune
@@ -643,12 +644,41 @@ struct AudioEngineIntegrationTests {
         defer { core.prepareForTrackSwitch() }
         #expect(await waitUntil { !coordinator.playbackOrder.history.isEmpty })
         core.setVolume(0)
-        #expect(await waitUntil { coordinator.playbackOrder.history.count == 4 && !coordinator.isPlaying })
+        try #require(await waitUntil { coordinator.playbackOrder.history.count == 4 && !coordinator.hasPlaybackSession })
         #expect(coordinator.playbackOrder.history.first == tracks[1].id)
         #expect(Set(coordinator.playbackOrder.history) == Set(tracks.map(\.id)))
         #expect(!coordinator.canGoNext)
         coordinator.play()
-        #expect(await waitUntil { coordinator.isPlaying && coordinator.playbackOrder.history.count == 1 })
+        #expect(await waitUntil {
+            coordinator.isPlaying && coordinator.playbackOrder.history.count == 1 && core.getCurrentPlaybackTime() > 0.03
+        })
+    }
+
+    @Test("末曲首次显示停止时立即重播，迟到的结束通知不吞掉播放请求")
+    func replayOnFirstStop() async throws {
+        let tracks = try [0.7, 0.5].map { try makeSilentTrack(seconds: $0) }
+        defer { for track in tracks { try? FileManager.default.removeItem(at: track.url) } }
+        let data = try createTestDataService()
+        let core = AudioPlayerCore()
+        let coordinator = await makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),
+            dataService: data, statisticsManager: EngineTestStatistics(), playerCore: core)
+        defer { core.prepareForTrackSwitch() }
+        coordinator.setVolume(0, immediately: true)
+        coordinator.playAlbum(Album(id: UUID(), name: "Replay", folderURL: nil, tracks: tracks), startAt: 1)
+        try #require(await waitUntil { coordinator.isPlaying && core.getCurrentPlaybackTime() > 0.05 })
+
+        // Act on the first main-actor turn after the visible playback state changes.
+        withObservationTracking {
+            _ = coordinator.isPlaying
+        } onChange: {
+            Task { @MainActor in
+                #expect(!coordinator.hasPlaybackSession)
+                coordinator.play()
+            }
+        }
+        #expect(await waitUntil {
+            core.currentTrack?.id == tracks[0].id && coordinator.isPlaying && core.getCurrentPlaybackTime() > 0.05
+        })
     }
 
     @Test("已预加载后切换随机不重载当前音频且只保留一首后继")
