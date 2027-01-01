@@ -49,7 +49,7 @@ struct HoverTrackingTests {
         defer { window.close() }
         let defaults = try #require(UserDefaults(suiteName: "Me2Tune.HoverTests.\(UUID())"))
         let track = AudioTrack(id: UUID(), url: URL(fileURLWithPath: "/tmp/test.wav"), title: "Track",
-                               artist: nil, albumTitle: nil, duration: 10, format: .unknown, bookmark: nil)
+                               artist: nil, albumTitle: nil, duration: 10, format: .unknown)
         let host = NSHostingView(rootView: SongRowView(track: track, index: 0, isPlaying: false)
             .defaultAppStorage(defaults))
         window.showContent(host)

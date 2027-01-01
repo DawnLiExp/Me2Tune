@@ -63,7 +63,6 @@ struct AudioTrack: Identifiable, Equatable, Sendable {
     let albumTitle: String?
     let duration: TimeInterval
     let format: AudioFormat
-    let bookmark: Data?
     let metadataRevision: UUID
     
     nonisolated init(
@@ -74,7 +73,6 @@ struct AudioTrack: Identifiable, Equatable, Sendable {
         albumTitle: String?,
         duration: TimeInterval,
         format: AudioFormat,
-        bookmark: Data?,
         metadataRevision: UUID = UUID()
     ) {
         self.id = id
@@ -84,7 +82,6 @@ struct AudioTrack: Identifiable, Equatable, Sendable {
         self.albumTitle = albumTitle
         self.duration = duration
         self.format = format
-        self.bookmark = bookmark
         self.metadataRevision = metadataRevision
     }
 

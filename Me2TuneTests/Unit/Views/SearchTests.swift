@@ -193,7 +193,7 @@ private enum SearchFixtures {
                    title: title ?? "Song \(value) 測試", artist: value % 3 == 0 ? nil : "Shared Artist 歌手",
                    albumTitle: value % 4 == 0 ? nil : "TagOnly 專輯", duration: Double(value),
                    format: AudioFormat(codec: "FLAC", bitrate: 700, sampleRate: 44100, bitDepth: 16, channels: 2),
-                   bookmark: Data([1, 2, 3]), metadataRevision: uuid(value + revision * 1000, prefix: "11111111"))
+                   metadataRevision: uuid(value + revision * 1000, prefix: "11111111"))
     }
 
     static func album(_ value: Int, name: String? = nil, tracks: [AudioTrack]) -> Album {
@@ -214,7 +214,7 @@ private enum SearchFixtures {
     static func trackSignature(_ track: AudioTrack) -> [String: Any] {
         ["id": track.id.uuidString, "url": track.url.absoluteString, "title": track.title,
          "artist": track.artist as Any? ?? NSNull(), "albumTitle": track.albumTitle as Any? ?? NSNull(),
-         "duration": track.duration, "bookmark": track.bookmark?.base64EncodedString() as Any? ?? NSNull(),
+         "duration": track.duration,
          "metadataRevision": track.metadataRevision.uuidString,
          "format": ["codec": track.format.codec as Any? ?? NSNull(), "bitrate": track.format.bitrate as Any? ?? NSNull(),
                     "sampleRate": track.format.sampleRate as Any? ?? NSNull(), "bitDepth": track.format.bitDepth as Any? ?? NSNull(),
@@ -247,19 +247,19 @@ private enum SearchFixtures {
         return SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
     }
 
-    // Generated from 539ce55, before comparing against the new engine.
+    // Baseline 539ce55, verified before removing the retired file reference from the signatures.
     static let golden: [String: String] = [
         "": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         " \n ": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-        " SONG 1 ": "5e555e70f0c6d73e2761acc2ffd56e62353c3d5a779f5397a478a0cf7cdafd15",
+        " SONG 1 ": "e8481cec23b897d145bf1f139320e2710e2ae105ced91645eb94ed0c67bceefb",
         "empty": "31919e0f152d273ff14800d643f0116e437f3654ab969cfac353925c60b7b731",
-        "shared": "74ae198f72aa84b3a943f31490ab0c6bd3d6a0149bb04495747fc40c43816c39",
-        "song 3": "9933249f47a18253018af5534d7df0fdc68fac3016c2d0506b680a987bdc2dad",
-        "tagonly": "619dc58760388e5e51196023c35ef7450c711165951da7117a47d02c832b7639",
-        "unique_needle_詞": "3b7a7f878a5e53539c52f5a66662c8b0c344c26eea8adee0454845a6e9950657",
+        "shared": "df61a49df565f8b17d460e810a9a8a87afafb892893d6b3c25a312ea172c4ec0",
+        "song 3": "e623481f75d0621c8908b0369d508709740325114ccb0ce4ec9da96a63dfef17",
+        "tagonly": "85928bd93149a1bc6a1fb1c4f2d95c1a92f26bd7ba8de423113b6b378fc48482",
+        "unique_needle_詞": "c2a6eb617bc405a564aa3cd30650b7481bb432b1df1b1910455103e912bcf320",
         "zz_no_match": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-        "專輯": "a3b39d3d2da4290b790924e275ac3a46a9dcb432d5871cbc7b040cbf8a4b1da6",
-        "歌手": "2e96a6addcb92897b5416841d96c5fc47b9c73ddf047b51471b4700e151ba522",
-        "測試": "96ecda8ef13c956f5c286d73b4bf17ef277e99d7ca19ef948685f8abaf77ba79",
+        "專輯": "3a8b5153ff92d69254288a908a32db6ca3e27054f58883ca8a5fc80244729556",
+        "歌手": "c119313af662a210e7ce21e019325d5faca4f116d407e2512921a3113d5b939b",
+        "測試": "98641683d29603a45b2d1e7f22dd3c7b38c291d173e7660cd03c029682ee742f",
     ]
 }

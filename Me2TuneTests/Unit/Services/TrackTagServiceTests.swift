@@ -87,13 +87,15 @@ struct TrackTagServiceTests {
     }
 
     @Test("Editing only a total preserves the number stored in legacy MP3 tags")
+    @MainActor
     func legacyTrackPair() async throws {
         let (url, service) = try setup("id3v4.mp3")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         let original = try Data(contentsOf: url)
-        // Remove the leading ID3v2 block, leaving the audio and existing APE/ID3v1 tags.
+        // Leave the legacy tags in place. Editing the total creates a partial ID3v2 tag.
         let size = original[6..<10].reduce(0) { ($0 << 7) | Int($1) }
         try Data(original.dropFirst(10 + size)).write(to: url)
+        #expect(TrackImportReader.read(url).title == "Original")
         let before = try await service.read(url: url)
         #expect(before.text(.trackNumber) == "2")
         let receipt = try await service.save(trackID: UUID(), baseline: before,
@@ -102,7 +104,27 @@ struct TrackTagServiceTests {
         #expect(after.text(.trackNumber) == "2")
         #expect(after.text(.trackTotal) == "15")
         #expect(after.text(.title) == before.text(.title))
+        let synced = try await service.readLibraryMetadata(url: url)
+        #expect(synced.displayTitle(for: url) == "Original")
+        #expect(TrackImportReader.read(url).title == "Original")
         try await service.finishSave(receipt: receipt)
+    }
+
+    @Test("An ID3 title keeps all APE title values visible and read-only")
+    func mixedAPETitles() async throws {
+        let (url, service) = try setup("id3v4.mp3")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        var original = try Data(contentsOf: url)
+        let range = try #require(original.range(of: Data("Title\0Original".utf8)))
+        original.replaceSubrange(range, with: Data("Title\0One\0Four".utf8))
+        try original.write(to: url)
+        let snapshot = try await service.read(url: url)
+        #expect(snapshot.values(.title) == ["Original", "One", "Four"])
+        #expect(snapshot.isReadOnly(.title))
+        await #expect(throws: TagEditError.validation) {
+            try await service.save(trackID: UUID(), baseline: snapshot, patch: TagPatch(fields: ["TITLE": "overwrite"]))
+        }
+        #expect(try Data(contentsOf: url) == original)
     }
 
     @Test("Preferred scalar tags cannot overwrite multiple fallback values", arguments: ["vorbis.flac", "id3v4.mp3"])
@@ -131,6 +153,8 @@ struct TrackTagServiceTests {
         }
         try original.write(to: url)
         let before = try await service.read(url: url)
+        let values = field == .lyrics ? ["Lyrics", "另一组歌词"] : ["Comment", "source", "alt"]
+        #expect(before.values(field) == values)
         #expect(before.isReadOnly(field))
         await #expect(throws: TagEditError.validation) {
             try await service.save(trackID: UUID(), baseline: before, patch: TagPatch(fields: [field.rawValue: "overwrite"]))
@@ -139,6 +163,7 @@ struct TrackTagServiceTests {
         let receipt = try await service.save(trackID: UUID(), baseline: before, patch: TagPatch(fields: ["TITLE": "Retitled"]))
         let after = try await service.read(url: url)
         #expect(after.text(.title) == "Retitled")
+        #expect(after.values(field) == values)
         #expect(after.isReadOnly(field))
         try await service.finishSave(receipt: receipt)
     }

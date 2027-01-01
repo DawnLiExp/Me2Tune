@@ -200,7 +200,6 @@ extension SDTrack {
             albumTitle: albumTitle,
             duration: duration,
             urlString: urlString,
-            bookmark: nil,
             codec: "FLAC",
             bitrate: 1411,
             sampleRate: 44100,

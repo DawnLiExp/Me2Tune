@@ -84,7 +84,7 @@ final class TagEditorModel: Identifiable {
         guard !isBusy, receipt == nil else { return }
         readState = .reading
         do {
-            let read = try await service.read(url: track.resolveURL())
+            let read = try await service.read(url: track.url)
             snapshot = read
             draft = Dictionary(uniqueKeysWithValues: TagField.allCases.map { ($0, read.text($0)) })
             artwork = read.artwork

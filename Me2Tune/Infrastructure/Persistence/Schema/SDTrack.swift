@@ -20,7 +20,8 @@ final class SDTrack {
     @Attribute(.unique)
     var urlString: String
 
-    var bookmark: Data?
+    // Kept only for compatibility with existing SwiftData stores (V1 and V2).
+    private var bookmark: Data?
 
     @Attribute(.unique)
     var stableId: UUID
@@ -51,7 +52,6 @@ final class SDTrack {
         albumTitle: String?,
         duration: TimeInterval,
         urlString: String,
-        bookmark: Data?,
         codec: String?,
         bitrate: Int?,
         sampleRate: Double?,
@@ -64,7 +64,6 @@ final class SDTrack {
         self.albumTitle = albumTitle
         self.duration = duration
         self.urlString = urlString
-        self.bookmark = bookmark
         self.codec = codec
         self.bitrate = bitrate
         self.sampleRate = sampleRate
@@ -84,7 +83,6 @@ extension SDTrack {
             albumTitle: track.albumTitle,
             duration: track.duration,
             urlString: track.url.absoluteString,
-            bookmark: track.bookmark,
             codec: track.format.codec,
             bitrate: track.format.bitrate,
             sampleRate: track.format.sampleRate,
@@ -110,8 +108,7 @@ extension SDTrack {
             artist: artist,
             albumTitle: albumTitle,
             duration: duration,
-            format: format,
-            bookmark: bookmark
+            format: format
         )
     }
 }

@@ -9,12 +9,23 @@ nonisolated struct LibraryTrackMetadata: Sendable {
     let artist: String?
     let albumTitle: String?
 
-    init(file: AudioFile) {
+    init(file: AudioFile) throws {
         let metadata = file.metadata
         url = file.url
-        title = Self.trimmed(metadata.title)
-        artist = Self.trimmed(metadata.artist)
-        albumTitle = metadata.albumTitle
+        let title = Self.trimmed(metadata.title)
+        let artist = Self.trimmed(metadata.artist)
+        let album = metadata.albumTitle
+        // A partial ID3v2 tag can hide fields still present in older MP3 tags.
+        if url.pathExtension.lowercased() == "mp3", title == nil || artist == nil || Self.trimmed(album) == nil {
+            let fallback = try MTTagLibBridge.mp3FallbackFields(url)
+            self.title = title ?? Self.trimmed(fallback["TITLE"])
+            self.artist = artist ?? Self.trimmed(fallback["ARTIST"])
+            albumTitle = Self.trimmed(album) ?? Self.trimmed(fallback["ALBUM"])
+        } else {
+            self.title = title
+            self.artist = artist
+            albumTitle = album
+        }
     }
 
     func displayTitle(for reference: URL) -> String {
@@ -29,19 +40,14 @@ nonisolated struct LibraryTrackMetadata: Sendable {
 
 nonisolated enum TrackImportReader {
     static func read(_ url: URL) -> AudioTrack {
-        let bookmark = try? url.bookmarkData(
-            options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
-            includingResourceValuesForKeys: nil,
-            relativeTo: nil
-        )
-        guard let file = try? AudioFile(readingPropertiesAndMetadataFrom: url) else {
+        guard let file = try? AudioFile(readingPropertiesAndMetadataFrom: url),
+              let metadata = try? LibraryTrackMetadata(file: file) else {
             Logger.audio.warning("Failed to read metadata for: \(url.lastPathComponent)")
             let filenameTitle = url.deletingPathExtension().lastPathComponent
             return AudioTrack(id: UUID(), url: url, title: filenameTitle, artist: nil,
-                              albumTitle: nil, duration: 0, format: .unknown, bookmark: bookmark)
+                              albumTitle: nil, duration: 0, format: .unknown)
         }
 
-        let metadata = LibraryTrackMetadata(file: file)
         let properties = file.properties
         let title = metadata.displayTitle(for: url)
         let artist = metadata.artist
@@ -55,7 +61,7 @@ nonisolated enum TrackImportReader {
         )
         Logger.audio.debug("Loaded track: \(title) - \(artist ?? "Unknown")")
         return AudioTrack(id: UUID(), url: url, title: title, artist: artist,
-                          albumTitle: metadata.albumTitle, duration: duration, format: format, bookmark: bookmark)
+                          albumTitle: metadata.albumTitle, duration: duration, format: format)
     }
 
     @concurrent

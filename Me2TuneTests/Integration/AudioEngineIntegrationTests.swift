@@ -15,18 +15,29 @@ import Testing
 @MainActor
 @Suite("SFBAudioEngine 实际播放", .serialized)
 struct AudioEngineIntegrationTests {
-    @Test("文件重命名后标签编辑和两种播放方式都能定位原文件")
-    func renamedTrack() async throws {
-        let (url, service) = try TrackTagServiceTests().setup("vorbis.flac")
+    @Test("改名后原路径无法播放，重新导入新路径可直读和缓冲")
+    func renamedTrackNeedsReimport() async throws {
+        let (url, _) = try TrackTagServiceTests().setup("vorbis.flac")
         let directory = url.deletingLastPathComponent()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let track = TrackImportReader.read(url)
+        let manager = await PlaylistManager(dataService: try createTestDataService())
+        _ = await manager.addTracks(urls: [url])
+        let track = try #require(manager.tracks.first)
         let moved = directory.appending(path: "renamed.flac")
         try FileManager.default.moveItem(at: url, to: moved)
-        let tags = try await service.read(url: track.resolveURL())
-        #expect(tags.url == moved.resolvingSymlinksInPath())
+        let result = await manager.addTracks(urls: [moved])
+        #expect(result.newTracksCount == 1)
+        #expect(manager.tracks.map(\.url) == [url, moved])
+        let added = try #require(manager.tracks.last)
+        #expect(added.id != track.id)
+        let loader = AudioDecoderLoader()
         for buffered in [false, true] {
-            let decoder = try await AudioDecoderLoader().decoder(for: track, bufferingEnabled: buffered)
+            await #expect(throws: (any Error).self) {
+                let decoder = try await loader.decoder(for: track, bufferingEnabled: buffered)
+                try decoder.open()
+                try? decoder.close()
+            }
+            let decoder = try await loader.decoder(for: added, bufferingEnabled: buffered)
             try decoder.open()
             defer { try? decoder.close() }
             #expect(decoder.length > 0)
@@ -750,7 +761,7 @@ struct AudioEngineIntegrationTests {
             try output.write(from: buffer)
         }
         return AudioTrack(id: UUID(), url: url, title: url.lastPathComponent,
-                          artist: nil, albumTitle: nil, duration: seconds, format: .unknown, bookmark: nil)
+                          artist: nil, albumTitle: nil, duration: seconds, format: .unknown)
     }
 
     private func waitUntil(_ condition: @escaping @MainActor () -> Bool) async -> Bool {

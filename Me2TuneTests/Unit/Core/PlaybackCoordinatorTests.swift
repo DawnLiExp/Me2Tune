@@ -151,8 +151,7 @@ struct PlaybackCoordinatorTests {
             artist: nil,
             albumTitle: nil,
             duration: 277,
-            format: .unknown,
-            bookmark: nil
+            format: .unknown
         )
         let trackB = AudioTrack(
             id: UUID(),
@@ -161,8 +160,7 @@ struct PlaybackCoordinatorTests {
             artist: nil,
             albumTitle: nil,
             duration: 385,
-            format: .unknown,
-            bookmark: nil
+            format: .unknown
         )
 
         coordinator.playAlbum(makeAlbum(with: [trackA, trackB]), startAt: 1)
@@ -242,8 +240,7 @@ struct PlaybackCoordinatorTests {
             artist: nil,
             albumTitle: nil,
             duration: 100,
-            format: .unknown,
-            bookmark: nil
+            format: .unknown
         )
 
         coordinator.playAlbum(makeAlbum(with: [track]), startAt: 0)
@@ -348,8 +345,7 @@ struct PlaybackCoordinatorTests {
                 artist: nil,
                 albumTitle: nil,
                 duration: 100,
-                format: .unknown,
-                bookmark: nil
+                format: .unknown
             ),
             AudioTrack(
                 id: UUID(),
@@ -358,8 +354,7 @@ struct PlaybackCoordinatorTests {
                 artist: nil,
                 albumTitle: nil,
                 duration: 100,
-                format: .unknown,
-                bookmark: nil
+                format: .unknown
             )
         ]
 
@@ -396,7 +391,7 @@ struct PlaybackCoordinatorTests {
         let coordinator = await makeTestPlaybackCoordinator(collectionManager: collection, dataService: dataService,
                                                statisticsManager: statistics, playerCore: core)
         let track = AudioTrack(id: UUID(), url: URL(fileURLWithPath: "/tmp/confirmed.wav"), title: "Track",
-                               artist: nil, albumTitle: nil, duration: 100, format: .unknown, bookmark: nil)
+                               artist: nil, albumTitle: nil, duration: 100, format: .unknown)
         coordinator.playAlbum(makeAlbum(with: [track]), startAt: 0)
         #expect(await waitUntil { core.playCallCount == 1 })
         coordinator.seek(to: 95)
@@ -1320,8 +1315,7 @@ struct PlaybackCoordinatorTests {
                 artist: nil,
                 albumTitle: nil,
                 duration: 120,
-                format: .unknown,
-                bookmark: nil
+                format: .unknown
             )
         }
     }

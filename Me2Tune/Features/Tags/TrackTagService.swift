@@ -160,7 +160,7 @@ actor TrackTagService {
         let url = url.resolvingSymlinksInPath()
         let before = try TagFingerprint(url: url)
         let file = try SFBAudioEngine.AudioFile(readingPropertiesAndMetadataFrom: url)
-        let metadata = LibraryTrackMetadata(file: file)
+        let metadata = try LibraryTrackMetadata(file: file)
         guard before == (try TagFingerprint(url: url)) else { throw TagEditError.conflict }
         return metadata
     }

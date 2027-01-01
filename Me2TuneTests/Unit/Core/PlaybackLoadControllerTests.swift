@@ -280,8 +280,7 @@ struct PlaybackLoadControllerTests {
                 artist: nil,
                 albumTitle: nil,
                 duration: 120,
-                format: .unknown,
-                bookmark: nil
+                format: .unknown
             )
         }
     }

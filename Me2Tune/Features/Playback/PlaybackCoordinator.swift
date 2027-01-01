@@ -32,7 +32,7 @@ final class PlaybackCoordinator {
         let target = url.resolvingSymlinksInPath()
         let ids = [playbackStateManager.currentTrackID, playbackOrder.requested?.id].compactMap { $0 }
         return playbackStateManager.currentTracks.contains {
-            ids.contains($0.id) && $0.resolveURL().resolvingSymlinksInPath() == target
+            ids.contains($0.id) && $0.url.resolvingSymlinksInPath() == target
         }
     }
 

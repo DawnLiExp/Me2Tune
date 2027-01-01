@@ -100,7 +100,6 @@ struct CollectionManagerTests {
         let second = SDTrack.makeSample(title: "Second", urlString: "file:///second.flac")
         first.isInPlaylist = true
         first.playlistOrder = 0
-        first.bookmark = Data([1, 2, 3])
         data.insert(first)
         data.insert(second)
         for (album, tracks) in [(albums[0], [first, second]), (albums[2], [second, first])] {
@@ -117,7 +116,6 @@ struct CollectionManagerTests {
         ])
         let restored = try #require(manager.albums.last?.tracks.last)
         #expect(restored.title == first.title)
-        #expect(restored.bookmark == first.bookmark)
         #expect(restored.format.codec == first.codec)
     }
 
@@ -245,8 +243,7 @@ struct CollectionManagerTests {
             artist: nil,
             albumTitle: nil,
             duration: 180,
-            format: .unknown,
-            bookmark: nil
+            format: .unknown
         )
         let album = Album(
             id: UUID(),
@@ -278,8 +275,7 @@ struct CollectionManagerTests {
             artist: nil,
             albumTitle: nil,
             duration: 180,
-            format: .unknown,
-            bookmark: nil
+            format: .unknown
         )
         let album = Album(
             id: UUID(),

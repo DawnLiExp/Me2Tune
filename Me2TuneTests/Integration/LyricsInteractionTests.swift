@@ -113,7 +113,7 @@ private final class LyricsInteractionFixture {
         }.joined(separator: "\n")
         try lrc.write(to: url.deletingPathExtension().appendingPathExtension("lrc"), atomically: true, encoding: .utf8)
         let track = AudioTrack(id: UUID(), url: url, title: "Lyrics interaction check", artist: "Test fixture",
-                              albumTitle: nil, duration: 300, format: .unknown, bookmark: nil)
+                              albumTitle: nil, duration: 300, format: .unknown)
         let data = try createTestDataService()
         let core = LyricsInteractionCore()
         let coordinator = await makeTestPlaybackCoordinator(collectionManager: CollectionManager(dataService: data),

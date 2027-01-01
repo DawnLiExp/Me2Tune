@@ -52,6 +52,18 @@ struct TagEditorModelTests {
         return (model, data, record, dir)
     }
 
+    @Test("文件改名后标签编辑保持原路径，读不到文件时禁止保存")
+    func renamedTrack() async throws {
+        let (model, _, record, dir) = try await setup(loadImmediately: false)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = model.track.url
+        try FileManager.default.moveItem(at: url, to: dir.appending(path: "renamed.m4a"))
+        await model.load()
+        #expect(model.readState == .failed)
+        #expect(!model.canSave)
+        #expect(record.urlString == url.absoluteString)
+    }
+
     @Test("Opening the editor starts idle; only an actual read error fails, and retry recovers")
     func initialReadAndRetry() async throws {
         let (model, _, _, dir) = try await setup(loadImmediately: false)

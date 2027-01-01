@@ -91,26 +91,25 @@ NSMutableDictionary *id3Fields(ID3v2::Tag *tag) {
 // A patch updates both tag sets. A preferred scalar must not hide a multivalue write target.
 void addWritableFallback(NSMutableDictionary *fields, NSDictionary *fallback, NSMutableArray *readOnly) {
     for (NSString *key in fallback) {
-        if (!fields[key]) fields[key] = fallback[key];
-        else if ([fallback[key] count] > 1) [readOnly addObject:key];
+        NSArray *values = fallback[key];
+        if (!fields[key]) fields[key] = values;
+        else if (values.count > 1) {
+            [readOnly addObject:key]; // Deduplication can leave only one visible value.
+            NSMutableOrderedSet *all = [NSMutableOrderedSet orderedSetWithArray:fields[key]];
+            [all addObjectsFromArray:values];
+            fields[key] = all.array;
+        }
     }
 }
 void addFallback(NSMutableDictionary *fields, Tag *tag) {
     if (!tag) return;
     for (const auto &entry : tag->properties()) {
         NSString *key = ns(entry.first);
-        if (frameIDs()[key]) {
-            NSArray *values = strings(entry.second);
-            if (!fields[key]) fields[key] = values;
-            else if (values.count > 1) {
-                NSMutableOrderedSet *all = [NSMutableOrderedSet orderedSetWithArray:fields[key]];
-                [all addObjectsFromArray:values];
-                fields[key] = all.array;
-            }
-        }
+        if (fields[key] || !frameIDs()[key]) continue;
+        fields[key] = strings(entry.second);
+        // Only newly supplied RIFF INFO numbers may still contain a total.
+        if ([key isEqual:@"TRACKNUMBER"]) splitPair(fields, @"TRACKNUMBER", @"TRACKTOTAL");
     }
-    splitPair(fields, @"TRACKNUMBER", @"TRACKTOTAL");
-    splitPair(fields, @"DISCNUMBER", @"DISCTOTAL");
 }
 NSDictionary *id3Inventory(ID3v2::Tag *tag) {
     NSMutableDictionary *result = [NSMutableDictionary dictionary];
@@ -643,6 +642,16 @@ void fail(NSError **error, const char *message, NSString *key) {
 }
 }
 @implementation MTTagLibBridge
++ (NSDictionary<NSString *, NSString *> *)mp3FallbackFields:(NSURL *)url error:(NSError **)error {
+    try {
+        FileStream input(url.fileSystemRepresentation, true);
+        MPEG::File file(&input, false);
+        if (!file.isValid()) throw std::runtime_error("Invalid MP3");
+        // TagUnion picks the first nonempty value for each key across ID3v2, APE and ID3v1.
+        const auto *tag = file.tag();
+        return @{@"TITLE":ns(tag->title()), @"ARTIST":ns(tag->artist()), @"ALBUM":ns(tag->album())};
+    } catch (const std::exception &e) { fail(error, e.what(), @"tag_error_read"); return nil; }
+}
 + (NSDictionary *)readURL:(NSURL *)url error:(NSError **)error {
     try { return readFile(url); } catch (const std::exception &e) { fail(error, e.what(), @"tag_error_read"); return nil; }
 }

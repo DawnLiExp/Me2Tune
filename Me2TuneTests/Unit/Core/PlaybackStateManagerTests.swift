@@ -191,7 +191,7 @@ struct PlaybackStateManagerTests {
         }
         let updated = AudioTrack(id: original.id, url: original.url, title: "Updated title",
                                  artist: original.artist, albumTitle: original.albumTitle,
-                                 duration: original.duration, format: original.format, bookmark: original.bookmark)
+                                 duration: original.duration, format: original.format)
         await confirmation("Current track invalidated") { changed in
             withObservationTracking {
                 _ = manager.currentTrack?.title

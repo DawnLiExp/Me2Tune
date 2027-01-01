@@ -29,7 +29,7 @@ nonisolated struct AudioDecoderLoader: Sendable {
     }
 
     private func makeDecoder(for track: AudioTrack, bufferingEnabled: Bool) throws -> AudioDecoder {
-        let url = track.resolveURL()
+        let url = track.url
         func open(_ flags: InputSource.Flags) throws -> AudioDecoder {
             let source = try openSource(url, flags)
             // MPEG probing can match bytes inside Opus packets when the extension is .ogg or .oga.

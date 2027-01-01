@@ -79,8 +79,7 @@ struct PlaylistManagerTests {
             artist: nil,
             albumTitle: nil,
             duration: 0,
-            format: .unknown,
-            bookmark: nil
+            format: .unknown
         )
         #expect(manager2.index(of: unrelatedDTO) == nil)
         #expect(manager2.index(ofID: unrelatedDTO.id) == nil)
@@ -287,7 +286,6 @@ extension PlaylistManagerTests {
             #expect(actual.format.sampleRate == expected.format.sampleRate)
             #expect(actual.format.bitDepth == expected.format.bitDepth)
             #expect(actual.format.channels == expected.format.channels)
-            #expect((actual.bookmark != nil) == (expected.bookmark != nil))
         }
         for fallback in batch[1...2] {
             #expect(fallback.title == fallback.url.deletingPathExtension().lastPathComponent)
@@ -321,7 +319,6 @@ extension PlaylistManagerTests {
             title: "Existing",
             urlString: existingFile.absoluteString
         )
-        existingTrack.bookmark = Data([1, 2, 3])
         let album = SDAlbum.makeSample()
         dataService.insert(existingTrack)
         dataService.insert(album)
@@ -337,7 +334,6 @@ extension PlaylistManagerTests {
         #expect(manager.tracks.map(\.url) == [existingFile, newFile])
         #expect(manager.tracks[0].title == "Existing")
         #expect(manager.tracks[0].artist == "Test Artist")
-        #expect(manager.tracks[0].bookmark == Data([1, 2, 3]))
         #expect(manager.tracks[1].duration > 0)
         #expect(!manager.isLoading && manager.loadingCount == 0)
         #expect(existingTrack.albumEntries.first?.album === album)
@@ -861,7 +857,7 @@ private final class PlaylistMetadataGate {
     func complete(_ batch: Int) {
         let tracks = requests[batch].map { url in
             AudioTrack(id: UUID(), url: url, title: url.lastPathComponent, artist: nil,
-                       albumTitle: nil, duration: 1, format: .unknown, bookmark: nil)
+                       albumTitle: nil, duration: 1, format: .unknown)
         }
         pending.removeValue(forKey: batch)!.resume(returning: tracks)
     }

@@ -14,7 +14,7 @@ import Testing
 struct PlaybackDecoderQueueTests {
     private func track() -> AudioTrack {
         AudioTrack(id: UUID(), url: URL(fileURLWithPath: "/tmp/queue.wav"), title: "Track",
-                   artist: nil, albumTitle: nil, duration: 10, format: .unknown, bookmark: nil)
+                   artist: nil, albumTitle: nil, duration: 10, format: .unknown)
     }
 
     @Test("预加载解码完成需等到成为当前曲目，且每个实例只通知一次")

@@ -88,7 +88,7 @@ struct ContentView: View {
             if let receipt = try await TrackTagService.shared.pendingRecovery() {
                 let track = AudioTrack(id: receipt.trackID, url: receipt.url,
                     title: receipt.url.deletingPathExtension().lastPathComponent,
-                    artist: nil, albumTitle: nil, duration: 0, format: .unknown, bookmark: nil)
+                    artist: nil, albumTitle: nil, duration: 0, format: .unknown)
                 presentTagEditor(track: track, recovery: receipt)
             }
         } catch { tagRecoveryError = error.localizedDescription }
