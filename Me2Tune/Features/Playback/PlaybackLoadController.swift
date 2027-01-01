@@ -22,8 +22,8 @@ final class PlaybackLoadController {
     private(set) var hasEnded = false
     var hasPendingStart: Bool { pendingStart != nil }
     private var pendingStart: PlaybackOrderState.Selection?
-    @ObservationIgnored private var enqueueTask: Task<Void, Never>?
-    private var endWhileEnqueuing = false
+    @ObservationIgnored private var preload: (id: UUID, task: Task<Void, Never>)?
+    private var waitingForSuccessor = false
     private var decodedCurrent = false
     private var loadingAutomatic = true
     private(set) var wantsPlayback = false
@@ -137,9 +137,17 @@ final class PlaybackLoadController {
         guard generation == request else { return false }
         preparingID = nil
         hasLoadedTrack = success
-        if !success { pendingStart = nil }
-        else if wantsPlayback { playerCore.play() }
-        return success
+        guard success else {
+            pendingStart = nil
+            if wantsPlayback {
+                // Play was pressed while the restored file was still opening.
+                loadingAutomatic = false
+                handleDecodingFailure(for: track, isCurrent: true)
+            }
+            return false
+        }
+        if wantsPlayback { playerCore.play() }
+        return true
     }
 
     func invalidate() {
@@ -147,8 +155,8 @@ final class PlaybackLoadController {
         submitted = nil
         preparingID = nil
         pendingStart = nil
-        cancelEnqueue()
-        endWhileEnqueuing = false
+        cancelPreload()
+        waitingForSuccessor = false
         decodedCurrent = false
         hasEnded = false
         hasLoadedTrack = false
@@ -178,56 +186,55 @@ final class PlaybackLoadController {
             self.submitted = nil
         } else { return }
         order.confirm(selection)
+        waitingForSuccessor = false
         hasLoadedTrack = true
         hasEnded = false
         decodedCurrent = false
         if wasPending && wasDecoded { enqueueNextTrack() }
     }
 
-    private func cancelEnqueue() {
-        enqueueTask?.cancel()
-        enqueueTask = nil
-    }
-
-    func refreshPreload() {
-        // Once submitted, a decoder may already be in the engine's active ring buffer.
-        guard submitted == nil else { return }
-        cancelEnqueue()
-        if decodedCurrent { enqueueNextTrack() }
+    private func cancelPreload() {
+        preload?.task.cancel()
+        preload = nil
     }
 
     func enqueueNextTrack(after track: AudioTrack? = nil) {
         decodedCurrent = true
-        guard pendingStart == nil, submitted == nil, enqueueTask == nil else { return }
+        guard pendingStart == nil, submitted == nil, preload == nil else { return }
         synchronizeOrder()
         // Restored paused tracks may finish decoding before their first audible start.
         if order.currentID == nil, let track {
             order.reset(ids: order.ids, currentID: track.id, shuffling: order.isShuffling)
         }
-        enqueueTask = Task { @MainActor [weak self] in
-            guard let self, !Task.isCancelled else { return }
-            var attempted: Set<UUID> = []
-            while let next = self.order.next(repeatMode: self.repeatModeProvider(), automatic: true,
-                                             failed: self.registry.snapshot().union(attempted)),
-                  attempted.insert(next.id).inserted,
-                  let track = self.stateManager.currentTracks.first(where: { $0.id == next.id }) {
-                let result = await self.playerCore.enqueueTrack(track)
-                guard !Task.isCancelled else { return }
-                switch result {
-                case .enqueued(let id), .occupied(let id):
-                    self.submitted = id == next.id ? next : self.order.select(id)
-                case .failed:
-                    self.registry.mark(track.id)
-                }
-                if self.submitted != nil { break }
-            }
-            self.enqueueTask = nil
-            if self.endWhileEnqueuing {
-                self.endWhileEnqueuing = false
-                if self.submitted != nil, self.wantsPlayback { self.playerCore.play() }
-                else { self.handleEndOfTrack() }
-            }
+        refreshPreload()
+    }
+
+    func refreshPreload() {
+        // A submitted decoder may already be in the engine's active ring buffer.
+        guard decodedCurrent, pendingStart == nil, submitted == nil else { return }
+        let next = order.next(repeatMode: repeatModeProvider(), automatic: true, failed: registry.snapshot())
+        if let next, preload?.id == next.id { return }
+        cancelPreload()
+        guard let next, let track = stateManager.currentTracks.first(where: { $0.id == next.id }) else {
+            if waitingForSuccessor { handleEndOfTrack() }
+            return
         }
+
+        preload = (next.id, Task { @MainActor [weak self, playerCore] in
+            guard !Task.isCancelled else { return }
+            let result = await playerCore.enqueueTrack(track)
+            guard let self, !Task.isCancelled else { return }
+            self.preload = nil
+            switch result {
+            case .enqueued(let id), .occupied(let id):
+                self.submitted = id == next.id ? next : self.order.select(id)
+                // Submission can still fail asynchronously. Wait for activation before clearing this intent.
+                if self.waitingForSuccessor && self.wantsPlayback { playerCore.play() }
+            case .failed:
+                self.registry.mark(track.id)
+                self.refreshPreload()
+            }
+        })
     }
 
     func handleDecodingFailure(for track: AudioTrack, isCurrent: Bool) {
@@ -244,20 +251,20 @@ final class PlaybackLoadController {
             start(next, automatic: automatic, autoplay: wantsPlayback)
         } else {
             submitted = nil
-            cancelEnqueue()
-            enqueueNextTrack()
+            refreshPreload()
         }
     }
 
     func handleEndOfTrack() {
         guard !hasEnded, decodedCurrent else { return }
-        if enqueueTask != nil { endWhileEnqueuing = true; return }
+        if preload != nil { waitingForSuccessor = true; return }
         // A successor owns the transition; a late end notification must not advance it twice.
         guard submitted == nil else { return }
         synchronizeOrder()
         if let next = order.next(repeatMode: repeatModeProvider(), automatic: true, failed: registry.snapshot()) {
             start(next, automatic: true, autoplay: wantsPlayback)
         } else {
+            waitingForSuccessor = false
             hasEnded = true
             hasLoadedTrack = false
             decodedCurrent = false

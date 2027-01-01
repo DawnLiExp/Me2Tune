@@ -477,9 +477,9 @@ struct PlaybackCoordinatorTests {
         #expect(coordinator.playbackOrder.ids.isEmpty)
     }
 
-    @Test("等待预载期间更改播放顺序，只提交新的后继", arguments: ["remove", "move", "repeat"])
+    @Test("等待预载时仅在后继变化后重读", arguments: ["remove", "move", "repeat", "unrelated"])
     func revisePendingEnqueue(_ action: String) async throws {
-        let (coordinator, core, _) = try await playlistCoordinator(count: 3)
+        let (coordinator, core, _) = try await playlistCoordinator(count: 5)
         let tracks = coordinator.playlistManager.tracks
         coordinator.playPlaylistTrack(at: 0)
         try #require(await waitUntil { core.playCallCount == 1 })
@@ -491,12 +491,22 @@ struct PlaybackCoordinatorTests {
         switch action {
         case "remove": try coordinator.removeTrackFromPlaylist(at: 1)
         case "move": try coordinator.moveTrackInPlaylist(from: 1, to: 2)
+        case "unrelated": try coordinator.moveTrackInPlaylist(from: 3, to: 4)
         default: coordinator.repeatMode = .one
         }
         gate.finish()
-        try #require(await waitUntil { core.enqueueTrackCallIDs.count == 2 && core.cancelledEnqueues.count == 1 })
-        #expect(core.cancelledEnqueues == [tracks[1].id])
-        #expect(core.enqueueTrackCallIDs.last == tracks[action == "repeat" ? 0 : 2].id)
+        let unchanged = action == "unrelated"
+        try #require(await waitUntil { !core.submittedEnqueues.isEmpty && (unchanged || !core.cancelledEnqueues.isEmpty) })
+        if unchanged {
+            #expect(core.cancelledEnqueues.isEmpty)
+            #expect(core.enqueueTrackCallIDs == [tracks[1].id])
+            #expect(core.submittedEnqueues == [tracks[1].id])
+        } else {
+            let next = tracks[action == "repeat" ? 0 : 2].id
+            #expect(core.cancelledEnqueues == [tracks[1].id])
+            #expect(core.enqueueTrackCallIDs == [tracks[1].id, next])
+            #expect(core.submittedEnqueues == [next])
+        }
         #expect(!coordinator.isTrackFailed(tracks[1].id))
         #expect(core.loadTrackCallIDs == [tracks[0].id])
     }
@@ -808,6 +818,34 @@ struct PlaybackCoordinatorTests {
         #expect(restoredCore.playCallCount == 1)
         #expect(restored.playbackOrder.history == [tracks[1].id])
         #expect(restoredCore.loadTrackCallIDs == [tracks[1].id])
+    }
+
+    @Test("恢复首曲读取失败后只在仍请求播放时播放下一首", arguments: ["none", "play", "pause"])
+    func failedRestoreHonorsPlaybackIntent(_ action: String) async throws {
+        let (coordinator, core, defaults) = try await playlistCoordinator(count: 2)
+        let tracks = coordinator.playlistManager.tracks
+        let session = PlaybackSessionStore(defaults: defaults)
+        session.save(.init(sourceKind: .playlist, currentTrackID: tracks[0].id, volume: 0))
+        core.heldLoadIDs = [tracks[0].id]
+        core.loadResults[tracks[0].id] = false
+        defer { core.releaseAllLoads(); session.clear() }
+
+        let restoration = Task { await coordinator.restoreState() }
+        try #require(await waitUntil { core.loadTrackCallIDs == [tracks[0].id] })
+        if action != "none" { coordinator.play() }
+        if action == "pause" { coordinator.pause() }
+        #expect(core.playCallCount == 0)
+        core.releaseLoads(for: tracks[0].id)
+        _ = await restoration.value
+
+        if action == "play" {
+            try #require(await waitUntil { coordinator.isPlaying })
+            #expect(core.loadTrackCallIDs == tracks.map(\.id))
+            #expect(coordinator.playbackStateManager.currentTrackID == tracks[1].id)
+            #expect(core.playCallCount == 1)
+        } else {
+            #expect(!coordinator.isPlaying && core.playCallCount == 0)
+        }
     }
 
     @Test("加载开始前后切换随机再连续下一首，按最后请求前进", arguments: [false, true])
@@ -1382,6 +1420,7 @@ private final class MockAudioPlayerCore: AudioPlayerCoreProtocol {
 
     var enqueueGate: SuspensionGate?
     private(set) var cancelledEnqueues: [UUID] = []
+    private(set) var submittedEnqueues: [UUID] = []
 
     func enqueueTrack(_ track: AudioTrack) async -> AudioEnqueueResult {
         enqueueTrackCallIDs.append(track.id)
@@ -1393,6 +1432,7 @@ private final class MockAudioPlayerCore: AudioPlayerCoreProtocol {
                 return .failed
             }
         }
+        submittedEnqueues.append(track.id)
         return .enqueued(track.id)
     }
 

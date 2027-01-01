@@ -114,7 +114,7 @@ struct AudioEngineIntegrationTests {
 
     @Test("慢预载晚于曲终时继续播放，遇损坏曲跳到下一首", arguments: [false, true])
     func delayedSuccessorAfterEnd(corrupt: Bool) async throws {
-        let tracks = try (0..<3).map { _ in try makeSilentTrack(seconds: 0.4) }
+        let tracks = try [0.4, 0.4, 1.2].map { try makeSilentTrack(seconds: $0) }
         defer { for track in tracks { try? FileManager.default.removeItem(at: track.url) } }
         if corrupt {
             try Data([82, 73, 70, 70, 4, 0, 0, 0, 87, 65, 86, 69]).write(to: tracks[1].url)
@@ -131,7 +131,11 @@ struct AudioEngineIntegrationTests {
         try #require(await waitUntil { !coordinator.isPlaying && coordinator.playbackOrder.history == [tracks[0].id] })
         read.release.signal()
         let expected = corrupt ? [tracks[0].id, tracks[2].id] : tracks.map(\.id)
-        #expect(await waitUntil { coordinator.playbackOrder.history == expected && !coordinator.isPlaying })
+        // A paused decoder can enter the history without rendering any audio.
+        try #require(await waitUntil {
+            core.currentTrack?.id == tracks[2].id && core.isPlaying && core.getCurrentPlaybackTime() > 0.05
+        })
+        #expect(await waitUntil { coordinator.playbackOrder.history == expected && !coordinator.hasPlaybackSession })
         #expect(coordinator.isTrackFailed(tracks[1].id) == corrupt)
     }
 
