@@ -27,6 +27,7 @@ struct TagEditorModelTests {
 
     private func setup(fixture: String = "aac.m4a", useAlias: Bool = false, loadImmediately: Bool = true,
                        core: (any AudioPlayerCoreProtocol)? = nil,
+                       artworkProvider: any PlaybackArtworkProviding = TestPlaybackArtwork(), lyricsCache: LyricsCacheService? = nil,
                        stage: (@Sendable (TagSaveStage) throws -> Void)? = nil) async throws
         -> (TagEditorModel, FailingTagDataService, SDTrack, URL) {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("EditorTest-\(UUID())")
@@ -45,9 +46,9 @@ struct TagEditorModelTests {
         let player = PlayerViewModel(coordinator: coordinator)
         try await requireEventually { player.restorationPhase == .completed }
         let service = TrackTagService(recoveryURL: dir.appendingPathComponent("recovery.json"), beforeStage: stage ?? { _ in })
-        let lyrics = LyricsCacheService(cacheDirectory: dir.appending(path: "lyrics"))
+        let lyrics = lyricsCache ?? LyricsCacheService(cacheDirectory: dir.appending(path: "lyrics"))
         let synchronizer = TagMetadataSynchronizer(store: LibraryStore(dataService: data), collectionManager: manager,
-                                                 playback: coordinator, artworkProvider: TestPlaybackArtwork(), lyricsCache: lyrics)
+                                                 playback: coordinator, artworkProvider: artworkProvider, lyricsCache: lyrics)
         let model = TagEditorModel(track: record.toAudioTrack(), player: player, synchronizer: synchronizer, service: service)
         if loadImmediately { await model.load() }
         return (model, data, record, dir)
@@ -138,6 +139,32 @@ struct TagEditorModelTests {
         #expect(try saved.trackForUpdate(id: record.stableId)?.artist == artist)
         #expect(model.player.playlistManager.tracks.first?.artist == artist)
         #expect(TrackImportReader.read(model.track.url).artist == artist)
+    }
+
+    @Test("A failed library save still invalidates the edited file and its library link")
+    func cacheInvalidationAfterWriteFailure() async throws {
+        let cache = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: cache) }
+        let artwork = ArtworkCacheService(cacheDirectory: cache.appending(path: "art"))
+        let lyrics = LyricsCacheService(cacheDirectory: cache.appending(path: "lyrics"))
+        let (model, data, _, dir) = try await setup(fixture: "vorbis.flac", useAlias: true, artworkProvider: artwork, lyricsCache: lyrics)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let target = try #require(model.snapshot?.url)
+        let link = model.track.url
+        let targetRevision = await lyrics.revision(for: target)
+        let linkRevision = await lyrics.revision(for: link)
+        _ = await artwork.artwork(for: target)
+        _ = await artwork.artwork(for: link)
+        try #require(await artwork.getCacheStats().count == 2)
+
+        data.failSaves = true
+        model.removeArtwork()
+        model.save()
+        try await requireEventually { !model.isSaving }
+        try #require(model.fileWasSaved && model.receipt != nil)
+        #expect(await artwork.getCacheStats().count == 0)
+        #expect(await lyrics.revision(for: target) != targetRevision)
+        #expect(await lyrics.revision(for: link) != linkRevision)
     }
 
     @Test("File commit survives database failure; retry only synchronizes and keeps stable identity")
