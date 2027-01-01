@@ -55,11 +55,18 @@ struct HoverTrackingTests {
         window.showContent(host)
         let row = try #require(hoverViews(in: host).first)
         let layer = try #require(row.layer)
-        let center = NSPoint(x: row.bounds.midX, y: row.bounds.midY)
-
+        // Exercise the fade independently of the offscreen window's visible rect.
         for inside in [true, false] {
-            window.pointer = inside ? row.convert(center, to: nil) : NSPoint(x: -1, y: -1)
-            row.updateTrackingAreas()
+            let event = try #require(NSEvent.enterExitEvent(
+                with: inside ? .mouseEntered : .mouseExited, location: .zero,
+                modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, trackingNumber: 0, userData: nil
+            ))
+            if inside {
+                row.mouseEntered(with: event)
+            } else {
+                row.mouseExited(with: event)
+            }
             #expect(layer.opacity == (inside ? 1 : 0))
             #expect(layer.animation(forKey: "opacity")?.duration == 0.15)
         }
