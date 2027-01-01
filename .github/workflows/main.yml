@@ -25,6 +25,7 @@ jobs:
         run: |
           xcodebuild test -project Me2Tune.xcodeproj -scheme Me2Tune \
             -destination 'platform=macOS' ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES \
+            CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM="" \
             -disableAutomaticPackageResolution -parallel-testing-enabled NO \
             -skip-testing:Me2TuneTests/AudioEngineIntegrationTests \
             -skip-testing:Me2TuneTests/LyricsInteractionTests \
