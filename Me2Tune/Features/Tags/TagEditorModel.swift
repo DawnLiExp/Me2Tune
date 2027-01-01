@@ -158,6 +158,7 @@ final class TagEditorModel: Identifiable {
     }
 
     private func synchronize(_ receipt: TagSaveReceipt) async throws {
+        hasPathMismatch = false
         do {
             try await synchronizer.synchronize(receipt, using: service)
         } catch TagEditError.pathMismatch {

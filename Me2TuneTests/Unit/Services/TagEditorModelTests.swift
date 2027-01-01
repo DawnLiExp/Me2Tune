@@ -267,6 +267,38 @@ struct TagEditorModelTests {
         try await service.preflight(baseline: service.read(url: other))
     }
 
+    @Test("After restoring the library link a database error must not allow skipping synchronization")
+    func restoredLinkRetry() async throws {
+        let (model, data, record, dir) = try await setup(useAlias: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        data.failSaves = true
+        model.draft[.title] = "Restored"
+        model.save()
+        try await requireEventually { !model.isSaving }
+        let receipt = try #require(model.receipt)
+        let link = model.track.url
+        try FileManager.default.removeItem(at: link)
+        model.resolveRecovery()
+        try await requireEventually { !model.isSaving }
+        try #require(model.hasPathMismatch)
+
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: receipt.url)
+        model.resolveRecovery()
+        try await requireEventually { !model.isSaving }
+        #expect(!model.hasPathMismatch)
+        model.resolveRecovery(skipSync: true)
+        try await requireEventually { !model.isSaving }
+        try #require(model.receipt?.id == receipt.id)
+        #expect(FileManager.default.fileExists(atPath: receipt.backupURL.path))
+
+        data.failSaves = false
+        model.resolveRecovery()
+        try await requireEventually { !model.isSaving }
+        #expect(model.receipt == nil)
+        #expect(!FileManager.default.fileExists(atPath: receipt.backupURL.path))
+        #expect(try data.makeLibraryWriter().trackForUpdate(id: record.stableId)?.title == "Restored")
+    }
+
     @Test("Save failure keeps draft, releases playback gate, and cancels deferred quit")
     func failureAndQuit() async throws {
         let (model, _, _, dir) = try await setup(stage: { if $0 == .write { throw CocoaError(.fileWriteUnknown) } })
